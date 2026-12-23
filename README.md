@@ -41,13 +41,13 @@ Jagdgefährte – die Daten bleiben auf dem eigenen Proxmox-Server.
 Auf dem **Proxmox-Host** als root ausführen:
 
 ```bash
-bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/RevierCockpit/main/install/reviercockpit.sh)"
+bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/JagdRevierServer/main/install/reviercockpit.sh)"
 ```
 
 Nicht-interaktiv mit Standardwerten:
 
 ```bash
-bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/RevierCockpit/main/install/reviercockpit.sh)" -- --non-interactive
+bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/JagdRevierServer/main/install/reviercockpit.sh)" -- --non-interactive
 ```
 
 Das Script legt einen unprivilegierten Debian-13-LXC (Fallback Debian 12) an, installiert
@@ -94,13 +94,13 @@ Alle Befehle laufen auf dem Proxmox-Host über denselben veröffentlichten Einze
 
 ```bash
 # Status anzeigen
-bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/RevierCockpit/main/install/reviercockpit.sh)" -- --status
+bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/JagdRevierServer/main/install/reviercockpit.sh)" -- --status
 
 # Code + Frontend aktualisieren (Daten, Benutzer und Einstellungen bleiben erhalten)
-bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/RevierCockpit/main/install/reviercockpit.sh)" -- --update
+bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/JagdRevierServer/main/install/reviercockpit.sh)" -- --update
 
 # Deinstallieren (Container + Daten gehen verloren; Rückfrage)
-bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/RevierCockpit/main/install/reviercockpit.sh)" -- --uninstall
+bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/JagdRevierServer/main/install/reviercockpit.sh)" -- --uninstall
 ```
 
 - **Daten**: `/var/lib/reviercockpit/reviercockpit.db` (SQLite, WAL) im Container.

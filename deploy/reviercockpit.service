@@ -1,6 +1,6 @@
 [Unit]
 Description=RevierCockpit – Revier- und Jagdorganisation
-Documentation=https://github.com/HatchetMan111/RevierCockpit
+Documentation=https://github.com/HatchetMan111/JagdRevierServer
 After=network-online.target
 Wants=network-online.target
 
