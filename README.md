@@ -145,7 +145,7 @@ cd frontend && npm ci && npm run build
 python3 harness/ui_check.py --base-url http://127.0.0.1:8801 --out-dir harness/screenshots
 ```
 
-Getestet: 13 pytest-Tests, 227 Assertions im Installer-Harness, 533 Playwright-Checks
+Getestet: 13 pytest-Tests, 230 Assertions im Installer-Harness, 533 Playwright-Checks
 (Layout 320–1920 px, CRUD, CSV, PWA-Manifest/Icons/Service Worker, Offline-Reload,
 Offline-Outbox-Sync). Details und Live-Test-Ergebnisse: siehe unten.
 
@@ -169,5 +169,32 @@ jeweiligen Anbieter (OpenStreetMap ODbL, OpenTopoMap CC-BY-SA, Open-Meteo).
 
 ## 🧾 Live-Test
 
-_Ausstehend – wird nach dem Testlauf auf ProxSmartHome mit Datum, Commit, CT-ID, URL,
-Reboot-, Update- und UI-/PWA-Nachweisen ergänzt._
+**Datum:** 2026-12-23 · **Getesteter Code:** Commit `8d24a60` · **Host:** ProxSmartHome
+(Proxmox VE 9.1.1)
+
+- **Installation** über den veröffentlichten Raw-Einzeiler (ohne Zusatzoptionen):
+  `bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/JagdRevierServer/main/install/reviercockpit.sh)"`
+  → **Exit 0**, Container **CT 201** (`reviercockpit`), unprivilegiert, onboot=1,
+  2 vCPU / 2048 MB / 1024 MB Swap / 8 GB Disk.
+- **Storage-Auswahl:** `local-lvm` hatte 33,7 GiB frei (25 % von 157,5 GiB = 39,4 GiB
+  Reserve + 8 GB Disk nicht erfüllt) → Installer wählte automatisch **`local`**
+  (20,6 GiB frei) und legte das rootfs dort an.
+- **Laufzeit:** Debian 13, Python 3.13, Node v20.19.2 / npm 9.2.0, Frontend-Build mit
+  Vite 5.4.21, Service `reviercockpit` aktiv als Benutzer `reviercockpit`.
+- **URL:** http://10.120.1.187:8801 · `/health` HTTP 200 (im Container und vom Host).
+- **Kopierbare Befehle:** `--status`, `--update` und `--uninstall` in der Summary enthalten
+  jetzt korrekt das `--` vor der Option (Live-Fund beim ersten Lauf, mit Commit `8d24a60`
+  behoben und im Harness abgesichert).
+- **Update-Test:** `... -- --update` auf CT 201 → Exit 0, Daten erhalten, Service/Health
+  wieder grün, Summary zeigt die korrigierten Befehle.
+- **Reboot-Test:** `pct reboot 201` → CT und Service kamen automatisch wieder hoch,
+  `/health` HTTP 200, IP unverändert, 23 Demo-Einträge (7 Marker, 6 Sichtungen, 3 Strecke,
+  4 Aufgaben, 3 Ansitze) und 2 Benutzer blieben erhalten.
+- **UI/PWA/Offline (Playwright gegen die Live-Instanz via SSH-Tunnel/localhost):**
+  **533/533 Checks grün** – Layout 320–1920 px, CRUD, CSV, Manifest/Icons/Service Worker,
+  Offline-Reload, Offline-Outbox-Sync auf den Server.
+- **Offline-Karten live:** 12 Kacheln für Zoom 13 heruntergeladen (Cache danach 24 Kacheln /
+  304 KB inkl. bereits geladener Kartenkacheln), Reload im Offline-Modus → App-Shell und
+  **24/24 Kartenkacheln** aus IndexedDB geladen.
+- Die Live-Instanz wurde nach den Tests auf den **frischen Erst-Einrichtungszustand**
+  zurückgesetzt (Admin/Revier werden beim ersten Aufruf angelegt).
