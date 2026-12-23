@@ -1,0 +1,658 @@
+#!/usr/bin/env python3
+"""RevierCockpit UI-, PWA- und Offline-Check mit Playwright.
+
+Aufruf:
+    python3 harness/ui_check.py --base-url http://127.0.0.1:8801 --out-dir /tmp/rc-ui
+Optional:
+    --docs-dir docs   speichert die besten Screenshots als preview.png / preview-mobile.png
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import sys
+import time
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright, TimeoutError as PWTimeoutError
+
+USERNAME = "admin"
+PASSWORD = "RevierCockpit-Test-2026"
+REVIER_NAME = "Waldrevier Sonnenberg"
+
+RESULTS: list[tuple[bool, str, str]] = []
+CONSOLE_ERRORS: list[str] = []
+
+
+def check(name: str, cond: bool, detail: str = "") -> bool:
+    RESULTS.append((bool(cond), name, detail))
+    mark = "PASS" if cond else "FAIL"
+    print(f"  [{mark}] {name}" + (f" – {detail}" if detail and not cond else ""))
+    return bool(cond)
+
+
+def attach_error_listeners(page, label: str):
+    def on_pageerror(err):
+        CONSOLE_ERRORS.append(f"{label}: pageerror: {err}")
+
+    def on_console(msg):
+        if msg.type == "error":
+            text = msg.text
+            if "Failed to load resource" in text and "net::" in text:
+                return
+            if "ERR_INTERNET_DISCONNECTED" in text or "ERR_NETWORK" in text:
+                return
+            CONSOLE_ERRORS.append(f"{label}: console.error: {text}")
+
+    page.on("pageerror", on_pageerror)
+    page.on("console", on_console)
+
+
+def measure(page) -> dict:
+    return page.evaluate(
+        r"""
+        () => {
+          const vw = window.innerWidth;
+          const doc = document.documentElement;
+          const body = document.body;
+          const scrollWidth = Math.max(doc.scrollWidth, body ? body.scrollWidth : 0);
+          const overflow = [];
+          const excluded = (el) =>
+            Boolean(el.closest('.leaflet-container, .map-panel, .modal, .toast-stack'));
+          for (const el of document.querySelectorAll('body *')) {
+            const r = el.getBoundingClientRect();
+            if (r.width < 1 || r.height < 1) continue;
+            const cs = getComputedStyle(el);
+            if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+            if (excluded(el)) continue;
+            if (r.right > vw + 0.5 || r.left < -0.5) {
+              overflow.push({tag: el.tagName, cls: String(el.className || '').slice(0, 70), left: Math.round(r.left), right: Math.round(r.right)});
+              if (overflow.length >= 6) break;
+            }
+          }
+          const smallInputs = [];
+          for (const el of document.querySelectorAll('input, select, textarea')) {
+            const r = el.getBoundingClientRect();
+            if (r.width < 1 || r.height < 1) continue;
+            if (el.type === 'hidden' || el.type === 'checkbox' || el.type === 'radio') continue;
+            const cs = getComputedStyle(el);
+            if (cs.visibility === 'hidden' || cs.display === 'none') continue;
+            if (parseFloat(cs.fontSize) < 16) smallInputs.push({tag: el.tagName, type: el.type, fs: cs.fontSize});
+          }
+          const smallTargets = [];
+          for (const el of document.querySelectorAll('button')) {
+            const r = el.getBoundingClientRect();
+            if (r.width < 1 || r.height < 1) continue;
+            const cs = getComputedStyle(el);
+            if (cs.visibility === 'hidden' || cs.display === 'none' || cs.pointerEvents === 'none') continue;
+            if (el.closest('.leaflet-container')) continue;
+            if (r.height < 40 || r.width < 40) {
+              smallTargets.push({cls: String(el.className || '').slice(0, 60), w: Math.round(r.width), h: Math.round(r.height), txt: String(el.innerText || '').trim().slice(0, 24)});
+            }
+          }
+          const htmlStyle = getComputedStyle(document.documentElement);
+          const bodyStyle = getComputedStyle(body);
+          window.scrollTo(200, 0);
+          const scrollX = window.scrollX;
+          return {
+            vw,
+            scrollWidth,
+            overflow,
+            smallInputs,
+            smallTargets,
+            overflowX: htmlStyle.overflowX,
+            overscrollX: bodyStyle.overscrollBehaviorX,
+            scrollX,
+          };
+        }
+        """
+    )
+
+
+def check_layout(page, label: str):
+    m = measure(page)
+    ok = True
+    ok &= check(f"{label}: kein horizontales Scrollen", m["scrollWidth"] <= m["vw"], f"scrollWidth={m['scrollWidth']} > vw={m['vw']}")
+    ok &= check(f"{label}: scrollX bleibt 0", m["scrollX"] == 0, f"scrollX={m['scrollX']}")
+    ok &= check(f"{label}: keine Überläufer", not m["overflow"], json.dumps(m["overflow"][:3], ensure_ascii=False))
+    ok &= check(f"{label}: Inputs >= 16px", not m["smallInputs"], json.dumps(m["smallInputs"][:3]))
+    ok &= check(f"{label}: Touch-Ziele >= 40px", not m["smallTargets"], json.dumps(m["smallTargets"][:3], ensure_ascii=False))
+    ok &= check(f"{label}: overflow-x clip", m["overflowX"] == "clip", f"overflowX={m['overflowX']}")
+    ok &= check(f"{label}: overscroll-behavior-x none", m["overscrollX"] == "none", f"overscrollX={m['overscrollX']}")
+    return ok
+
+
+def api_status(base: str) -> dict:
+    import urllib.request
+
+    with urllib.request.urlopen(f"{base}/api/auth/status", timeout=10) as res:
+        return json.loads(res.read().decode("utf-8"))
+
+
+def wait_map(page, require_markers=True):
+    page.wait_for_selector(".map-shell .leaflet-container", timeout=20000)
+    if require_markers:
+        page.wait_for_selector(".rc-marker", timeout=20000)
+    page.wait_for_function(
+        "() => document.querySelectorAll('.leaflet-tile-loaded').length >= 3 || document.querySelectorAll('img.leaflet-tile').length >= 3",
+        timeout=20000,
+    )
+    page.wait_for_timeout(1200)
+
+
+def do_setup(page, base: str):
+    page.goto(base, wait_until="domcontentloaded")
+    page.wait_for_selector(".auth-page", timeout=15000)
+    page.get_by_label("Benutzername").fill(USERNAME)
+    page.get_by_label("Anzeigename").fill("Revierverwalter")
+    page.get_by_label("Reviername").fill(REVIER_NAME)
+    page.get_by_label("Passwort").fill(PASSWORD)
+    page.get_by_role("button", name="Revier einrichten").click()
+    page.wait_for_selector(".app-shell", timeout=20000)
+    wait_map(page, require_markers=False)
+
+
+def do_login(page, base: str):
+    page.goto(base, wait_until="domcontentloaded")
+    page.wait_for_selector(".auth-page, .app-shell", timeout=15000)
+    if page.locator(".app-shell").count():
+        return
+    page.get_by_label("Benutzername").fill(USERNAME)
+    page.get_by_label("Passwort").fill(PASSWORD)
+    page.get_by_role("button", name="Anmelden").click()
+    page.wait_for_selector(".app-shell", timeout=20000)
+    wait_map(page, require_markers=False)
+
+
+SEED_JS = r"""
+async () => {
+  const stateRes = await fetch('/api/sync');
+  const state = await stateRes.json();
+  const currentRevierMs = Date.parse(state.revier.updated_at);
+
+  try {
+    await fetch('/api/users', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({username: 'max.jaeger', display_name: 'Max Jäger', password: 'geheim-12345', role: 'member'})
+    });
+  } catch (e) {}
+
+  const now = Date.now();
+  const past = (minutes) => new Date(now - minutes * 60000).toISOString();
+  const localAt = (dayOffset, hh, mm) => {
+    const d = new Date();
+    d.setDate(d.getDate() + dayOffset);
+    d.setHours(hh, mm, 0, 0);
+    return d.toISOString();
+  };
+  const dayStr = (offset) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  };
+
+  const m1 = '11111111-1111-4111-8111-111111111101';
+  const m2 = '11111111-1111-4111-8111-111111111102';
+  const m3 = '11111111-1111-4111-8111-111111111103';
+  const m4 = '11111111-1111-4111-8111-111111111104';
+  const m5 = '11111111-1111-4111-8111-111111111105';
+  const m6 = '11111111-1111-4111-8111-111111111106';
+
+  const items = [
+    {id: m1, kind: 'marker', data: {type: 'kanzel', name: 'Alte Eiche', note: 'Zugang über den Forstweg, freie Sicht auf die Lichtung.', lat: 50.8932, lng: 10.7272}, updated_at: past(60)},
+    {id: m2, kind: 'marker', data: {type: 'hochsitz', name: 'Buchenhang', note: 'Für Schwarzwild am Morgen.', lat: 50.8958, lng: 10.7314}, updated_at: past(59)},
+    {id: m3, kind: 'marker', data: {type: 'kanzel', name: 'Waldwiese', note: 'Ansitz für Abend- und Morgenpirsch.', lat: 50.8891, lng: 10.7242}, updated_at: past(58)},
+    {id: m4, kind: 'marker', data: {type: 'wildkamera', name: 'Wechsel am Bach', note: 'Kamera 3 – Batterie 80 %.', lat: 50.8914, lng: 10.7338}, updated_at: past(57)},
+    {id: m5, kind: 'marker', data: {type: 'kirrung', name: 'Talweg', note: 'Kirrung mit Salzlecke.', lat: 50.8872, lng: 10.7286}, updated_at: past(56)},
+    {id: m6, kind: 'marker', data: {type: 'falle', name: 'Fichtenrand', note: 'Lebendfalle – täglich kontrollieren.', lat: 50.8951, lng: 10.7226}, updated_at: past(55)},
+
+    {id: '22222222-2222-4222-8222-222222222201', kind: 'sighting', data: {species: 'rehwild', count: 3, observed_at: past(125), note: 'Ricke mit zwei Kitzen auf der Wiese.', lat: 50.8936, lng: 10.7291}, updated_at: past(54)},
+    {id: '22222222-2222-4222-8222-222222222202', kind: 'sighting', data: {species: 'schwarzwild', count: 5, observed_at: past(1500), note: 'Rotte zieht Richtung Buchenhang.', lat: 50.8902, lng: 10.7321}, updated_at: past(53)},
+    {id: '22222222-2222-4222-8222-222222222203', kind: 'sighting', data: {species: 'fuchs', count: 1, observed_at: past(180), note: 'Fuchs am Waldrand.', lat: 50.8921, lng: 10.7254}, updated_at: past(52)},
+    {id: '22222222-2222-4222-8222-222222222204', kind: 'sighting', data: {species: 'damwild', count: 2, observed_at: past(3100), note: 'Zwei Tiere auf dem Wechsel.', lat: 50.8865, lng: 10.7262}, updated_at: past(51)},
+
+    {id: '33333333-3333-4333-8333-333333333301', kind: 'kill', data: {species: 'rehwild', sex: 'männlich', age: 'Altier', weight_kg: 18.5, hunted_at: past(7400), note: 'Schuss auf 80 m, Flucht 30 m.', lat: 50.8933, lng: 10.7275}, updated_at: past(50)},
+    {id: '33333333-3333-4333-8333-333333333302', kind: 'kill', data: {species: 'schwarzwild', sex: 'weiblich', age: 'Jungtier', weight_kg: 62.0, hunted_at: past(2900), note: 'Überläufer, 62 kg.', lat: 50.8959, lng: 10.7311}, updated_at: past(49)},
+    {id: '33333333-3333-4333-8333-333333333303', kind: 'kill', data: {species: 'damwild', sex: 'männlich', age: 'Altier', weight_kg: 74.0, hunted_at: past(17300), note: 'Ansitz Waldwiese.', lat: 50.8888, lng: 10.7246}, updated_at: past(48)},
+
+    {id: '44444444-4444-4444-8444-444444444401', kind: 'task', data: {title: 'Kirrung Talweg auffüllen', due_date: dayStr(1), assignee: 'Max Jäger', note: 'Mais und Salzlecke nachfüllen.', done: false}, updated_at: past(47)},
+    {id: '44444444-4444-4444-8444-444444444402', kind: 'task', data: {title: 'Kanzel Alte Eiche streichen', due_date: dayStr(5), assignee: 'Revierverwalter', note: 'Holzschutzmittel steht im Geräteschuppen.', done: false}, updated_at: past(46)},
+    {id: '44444444-4444-4444-8444-444444444403', kind: 'task', data: {title: 'Wildschaden am Feldrand prüfen', due_date: dayStr(-2), assignee: 'Max Jäger', note: 'Frische Fegestelle gemeldet.', done: false}, updated_at: past(45)},
+    {id: '44444444-4444-4444-8444-444444444404', kind: 'task', data: {title: 'Sitzbretter kontrollieren', due_date: dayStr(-5), assignee: 'Revierverwalter', note: 'Erledigt vor der Drückjagd.', done: true}, updated_at: past(44)},
+
+    {id: '55555555-5555-4555-8555-555555555501', kind: 'booking', data: {marker_id: m1, marker_name: 'Alte Eiche', start_at: localAt(1, 6, 0), end_at: localAt(1, 8, 0), hunter: 'Max Jäger', note: 'Ansitz auf Rehwild.'}, updated_at: past(43)},
+    {id: '55555555-5555-4555-8555-555555555502', kind: 'booking', data: {marker_id: m2, marker_name: 'Buchenhang', start_at: localAt(1, 6, 30), end_at: localAt(1, 8, 30), hunter: 'Revierverwalter', note: 'Schwarzwild-Wechsel.'}, updated_at: past(42)},
+    {id: '55555555-5555-4555-8555-555555555503', kind: 'booking', data: {marker_id: m3, marker_name: 'Waldwiese', start_at: localAt(2, 17, 30), end_at: localAt(2, 20, 0), hunter: 'Max Jäger', note: 'Abendansitz.'}, updated_at: past(41)},
+  ];
+
+  const boundary = [
+    [50.8992, 10.7182],
+    [50.8994, 10.7375],
+    [50.8912, 10.7421],
+    [50.8841, 10.7332],
+    [50.8852, 10.7211],
+    [50.8918, 10.7164],
+  ];
+  const revier = {
+    ...state.revier,
+    name: 'Waldrevier Sonnenberg',
+    center_lat: 50.892,
+    center_lng: 10.728,
+    zoom: 14,
+    boundary,
+    tile_layer: 'osm',
+    updated_at: new Date(Math.max(Date.now(), currentRevierMs + 2)).toISOString(),
+  };
+  const res = await fetch('/api/sync', {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({items, revier}),
+  });
+  return {status: res.status, body: await res.json()};
+}
+"""
+
+
+def seed_demo(page):
+    res = page.evaluate(SEED_JS)
+    if res.get("status") != 200:
+        raise RuntimeError(f"Seed fehlgeschlagen: {res}")
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_selector(".app-shell", timeout=20000)
+    wait_map(page)
+
+
+def run_pwa_and_offline(browser, base: str, out_dir: Path):
+    print("\n── PWA & Offline ──")
+    context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, device_scale_factor=3)
+    page = context.new_page()
+    attach_error_listeners(page, "offline")
+    page.goto(base, wait_until="domcontentloaded")
+    page.wait_for_selector(".auth-page", timeout=15000)
+    check_layout(page, "login 390px")
+
+    # Login über UI (prüft auch den Login-Pfad)
+    page.get_by_label("Benutzername").fill(USERNAME)
+    page.get_by_label("Passwort").fill(PASSWORD)
+    page.get_by_role("button", name="Anmelden").click()
+    page.wait_for_selector(".app-shell", timeout=20000)
+    wait_map(page, require_markers=False)
+
+    meta = page.evaluate(
+        r"""
+        async () => {
+          const link = document.querySelector('link[rel="manifest"]');
+          const manifest = link ? await (await fetch(link.href)).json() : null;
+          const swReady = 'serviceWorker' in navigator ? await navigator.serviceWorker.ready.then(() => true).catch(() => false) : false;
+          const cachesKeys = 'caches' in window ? await caches.keys() : [];
+          const icons = [];
+          for (const icon of (manifest?.icons || [])) {
+            const img = new Image();
+            img.src = icon.src;
+            await new Promise((res) => { img.onload = res; img.onerror = res; });
+            icons.push({src: icon.src, sizes: icon.sizes, purpose: icon.purpose, w: img.naturalWidth, h: img.naturalHeight});
+          }
+          const apple = new Image();
+          const appleLink = document.querySelector('link[rel="apple-touch-icon"]');
+          if (appleLink) { apple.src = appleLink.href; await new Promise((res) => { apple.onload = res; apple.onerror = res; }); }
+          const viewport = document.querySelector('meta[name="viewport"]')?.content || '';
+          const theme = document.querySelector('meta[name="theme-color"]')?.content || '';
+          const appleCapable = document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content || '';
+          const appleTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content || '';
+          return {manifest, swReady, cachesKeys, icons, appleW: apple.naturalWidth, appleH: apple.naturalHeight, viewport, theme, appleCapable, appleTitle, secure: window.isSecureContext};
+        }
+        """
+    )
+    manifest = meta.get("manifest") or {}
+    check("PWA: Manifest vorhanden", bool(meta.get("manifest")))
+    check("PWA: Manifest-Felder vollständig", all(manifest.get(k) for k in ("name", "short_name", "start_url", "display", "theme_color", "background_color")) and manifest.get("display") == "standalone", json.dumps(manifest)[:200])
+    check("PWA: Icons 192/512/maskable", all(any(i.get("sizes") == s and i.get("w") == int(s.split("x")[0]) for i in meta["icons"]) for s in ("192x192", "512x512")) and any(i.get("purpose") == "maskable" and i.get("w") == 512 for i in meta["icons"]), json.dumps(meta["icons"]))
+    check("PWA: apple-touch-icon 180x180", meta.get("appleW") == 180 and meta.get("appleH") == 180, f"{meta.get('appleW')}x{meta.get('appleH')}")
+    check("PWA: Meta-Tags", "viewport-fit=cover" in meta.get("viewport", "") and bool(meta.get("theme")) and meta.get("appleCapable") == "yes" and bool(meta.get("appleTitle")))
+    check("PWA: Service Worker bereit", bool(meta.get("swReady")) and bool(meta.get("cachesKeys")), f"secure={meta.get('secure')} caches={meta.get('cachesKeys')}")
+
+    # Sichtungen offline verfügbar
+    page.locator(".bottom-nav-item", has_text="Sichtungen").click()
+    page.wait_for_selector(".event-card", timeout=10000)
+    cards_online = page.locator(".event-card").count()
+    check("Offline-Test: Sichtungen online sichtbar", cards_online >= 4, f"count={cards_online}")
+
+    context.set_offline(True)
+    page.reload(wait_until="domcontentloaded")
+    page.wait_for_selector(".app-shell", timeout=15000)
+    check("Offline: App-Shell lädt nach Reload", page.locator(".app-shell").count() == 1)
+    check("Offline: Reviername sichtbar", REVIER_NAME in page.locator(".topbar-title").inner_text())
+    page.locator(".bottom-nav-item", has_text="Sichtungen").click()
+    page.wait_for_selector(".event-card", timeout=10000)
+    check("Offline: lokale Sichtungen sichtbar", page.locator(".event-card").count() >= 4)
+
+    # Kernaktion offline: Beobachtung anlegen
+    page.get_by_role("button", name="＋ Beobachtung").click()
+    page.get_by_label("Wildart").select_option("fuchs")
+    page.get_by_label("Anzahl").fill("2")
+    page.get_by_label("Notiz (optional)").fill("Offline-Test Fuchs")
+    page.get_by_role("button", name="Speichern").click()
+    page.wait_for_selector(".event-card:has-text('Offline-Test Fuchs')", timeout=10000)
+    check("Offline: Beobachtung lokal gespeichert", page.locator(".event-card:has-text('Offline-Test Fuchs')").count() == 1)
+    banner_visible = page.locator(".status-banner").count() > 0 and "Änderung" in page.locator(".status-banner").inner_text()
+    check("Offline: Sync-Hinweis sichtbar", banner_visible, page.locator(".status-banner").inner_text() if page.locator(".status-banner").count() else "kein Banner")
+
+    # Offline-Deep-Link
+    page.goto(f"{base}/#/kills", wait_until="domcontentloaded")
+    page.wait_for_selector(".app-shell", timeout=15000)
+    check("Offline: Deep-Link #/kills lädt", "Strecke" in page.locator(".page-header h1").inner_text(), page.locator(".page-header h1").inner_text())
+
+    # Wieder online → Outbox-Sync
+    context.set_offline(False)
+    synced = False
+    try:
+        page.wait_for_function(
+            "() => !document.querySelector('.status-banner') || !document.querySelector('.status-banner').innerText.includes('Änderung')",
+            timeout=20000,
+        )
+        synced = True
+    except PWTimeoutError:
+        synced = False
+    check("Online: Sync-Banner verschwindet", synced)
+    api_resp = context.request.get(f"{base}/api/sync")
+    server_has_item = False
+    if api_resp.ok:
+        payload = api_resp.json()
+        server_has_item = any(
+            (not it.get("deleted")) and it.get("kind") == "sighting" and (it.get("data") or {}).get("note") == "Offline-Test Fuchs"
+            for it in payload.get("items", [])
+        )
+    check("Online: Offline-Eintrag auf Server", server_has_item)
+
+    # Offline-Zustand wiederholt für Mobile-Screenshot nutzen
+    context.close()
+
+
+def run_layout_sweep(browser, base: str, out_dir: Path):
+    print("\n── Layout-Sweep ──")
+    widths_mobile = [320, 360, 375, 390, 414, 430]
+    widths_desktop = [768, 1024, 1280, 1440, 1920]
+    tabs = ["map", "sightings", "kills", "bookings", "tasks", "settings"]
+
+    for width in widths_mobile + widths_desktop:
+        mobile = width in widths_mobile
+        options = {
+            "viewport": {"width": width, "height": 844 if mobile else 900},
+            "is_mobile": mobile,
+            "has_touch": mobile,
+        }
+        if mobile:
+            options["device_scale_factor"] = 3
+        context = browser.new_context(**options)
+        login_res = context.request.post(
+            f"{base}/api/auth/login", data={"username": USERNAME, "password": PASSWORD}
+        )
+        if not login_res.ok:
+            check(f"{width}px: Login für Layout-Check", False, login_res.text())
+            context.close()
+            continue
+        page = context.new_page()
+        attach_error_listeners(page, f"layout-{width}")
+        page.goto(f"{base}/#/map", wait_until="domcontentloaded")
+        page.wait_for_selector(".app-shell", timeout=20000)
+        if width in (320, 390, 768, 1440):
+            wait_map(page)
+        else:
+            page.wait_for_selector(".map-shell .leaflet-container", timeout=20000)
+            page.wait_for_timeout(400)
+        for tab in tabs:
+            page.evaluate("(t) => { window.location.hash = '#/' + t; }", tab)
+            page.wait_for_timeout(350 if tab != "map" else 700)
+            if tab == "settings":
+                page.wait_for_timeout(500)
+            check_layout(page, f"{width}px/{tab}")
+            if width in (320, 390, 768, 1440) and tab in ("map", "sightings", "kills", "bookings", "tasks", "settings"):
+                safe = tab
+                if width == 1440 and tab == "map":
+                    page.screenshot(path=str(out_dir / "screenshot-1440-map.png"))
+                if width == 390 and tab == "map":
+                    page.screenshot(path=str(out_dir / "screenshot-390-map.png"))
+                if width == 320 and tab == "settings":
+                    page.screenshot(path=str(out_dir / "screenshot-320-settings.png"))
+                if width == 768 and tab == "kills":
+                    page.screenshot(path=str(out_dir / "screenshot-768-kills.png"))
+        if width in (1440, 390, 320, 768):
+            # Auth-Screen separat prüfen (ohne Cookie)
+            context2 = browser.new_context(viewport=options["viewport"], is_mobile=mobile, has_touch=mobile)
+            p2 = context2.new_page()
+            p2.goto(base, wait_until="domcontentloaded")
+            p2.wait_for_selector(".auth-page", timeout=15000)
+            check_layout(p2, f"{width}px/login")
+            if width == 390:
+                p2.screenshot(path=str(out_dir / "screenshot-390-login.png"))
+            if width == 1440:
+                p2.screenshot(path=str(out_dir / "screenshot-1440-login.png"))
+            context2.close()
+        context.close()
+
+
+def run_interactions(browser, base: str, out_dir: Path):
+    print("\n── Interaktionen (Desktop) ──")
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    login_res = context.request.post(f"{base}/api/auth/login", data={"username": USERNAME, "password": PASSWORD})
+    assert login_res.ok
+    page = context.new_page()
+    attach_error_listeners(page, "interactions")
+    page.goto(f"{base}/#/map", wait_until="domcontentloaded")
+    page.wait_for_selector(".app-shell", timeout=20000)
+    wait_map(page)
+
+    # 1) Marker über FAB + Karte anlegen
+    page.locator(".map-fab").click()
+    page.get_by_role("menuitem", name="Einrichtung").click()
+    box = page.locator(".map-canvas").bounding_box()
+    page.locator(".map-canvas").click(position={"x": box["width"] * 0.55, "y": box["height"] * 0.55})
+    page.wait_for_selector(".modal", timeout=10000)
+    page.get_by_label("Name").fill("Testkanzel")
+    page.get_by_label("Notiz (optional)").fill("Automatischer UI-Test")
+    page.get_by_role("button", name="Speichern").click()
+    page.wait_for_selector(".map-detail:has-text('Testkanzel')", timeout=10000)
+    check("UI: Marker über Karte angelegt", page.locator(".map-detail:has-text('Testkanzel')").count() == 1)
+
+    # 2) Marker bearbeiten
+    page.locator(".map-detail").get_by_role("button", name="Bearbeiten").click()
+    page.wait_for_selector(".modal")
+    page.get_by_label("Name").fill("Testkanzel 2")
+    page.get_by_role("button", name="Speichern").click()
+    page.wait_for_selector(".map-detail:has-text('Testkanzel 2')", timeout=10000)
+    check("UI: Marker bearbeitet", page.locator(".map-detail:has-text('Testkanzel 2')").count() == 1)
+
+    # 3) Marker löschen
+    page.locator(".map-detail").get_by_role("button", name="Löschen").click()
+    page.wait_for_selector(".modal")
+    page.locator(".modal").get_by_role("button", name="Löschen").click()
+    page.wait_for_timeout(900)
+    check("UI: Marker gelöscht", page.locator(".map-detail:has-text('Testkanzel 2')").count() == 0)
+
+    # 4) Sichtung anlegen und löschen
+    page.locator(".sidebar .nav-item", has_text="Sichtungen").click()
+    page.wait_for_selector(".page-header")
+    page.get_by_role("button", name="＋ Beobachtung").click()
+    page.wait_for_selector(".modal")
+    page.get_by_label("Wildart").select_option("fuchs")
+    page.get_by_label("Anzahl").fill("2")
+    page.get_by_label("Notiz (optional)").fill("UI-Test-Sichtung")
+    page.get_by_role("button", name="Speichern").click()
+    page.wait_for_selector(".event-card:has-text('UI-Test-Sichtung')", timeout=10000)
+    check("UI: Sichtung angelegt", page.locator(".event-card:has-text('UI-Test-Sichtung')").count() == 1)
+    card = page.locator(".event-card:has-text('UI-Test-Sichtung')")
+    card.get_by_role("button", name="Löschen").click()
+    page.wait_for_selector(".modal")
+    page.locator(".modal").get_by_role("button", name="Löschen").click()
+    page.wait_for_timeout(700)
+    check("UI: Sichtung gelöscht", page.locator(".event-card:has-text('UI-Test-Sichtung')").count() == 0)
+
+    # 5) CSV-Export
+    page.locator(".sidebar .nav-item", has_text="Strecke").click()
+    page.wait_for_selector(".page-header")
+    with page.expect_download(timeout=10000) as download_info:
+        page.get_by_role("button", name="CSV-Export").click()
+    download = download_info.value
+    path = download.path()
+    content = Path(path).read_text(encoding="utf-8-sig")
+    check("UI: CSV-Export funktioniert", download.suggested_filename.endswith(".csv") and "Wildart" in content and "Rehwild" in content, download.suggested_filename)
+
+    # 6) Ansitz-Formular öffnen/schließen
+    page.locator(".sidebar .nav-item", has_text="Ansitz").click()
+    page.wait_for_selector(".page-header")
+    page.get_by_role("button", name="＋ Ansitz planen").click()
+    page.wait_for_selector(".modal")
+    check("UI: Ansitz-Formular öffnet", page.locator(".modal h2").inner_text() == "Ansitz planen")
+    page.locator(".modal").get_by_role("button", name="Abbrechen").click()
+    page.wait_for_timeout(200)
+
+    # 7) Aufgabe abhaken und zurück
+    page.locator(".sidebar .nav-item", has_text="Aufgaben").click()
+    page.wait_for_selector(".task-card")
+    task_card = page.locator(".task-card", has_text="Kirrung Talweg auffüllen")
+    first_check = task_card.locator(".task-check")
+    before = first_check.get_attribute("aria-pressed")
+    first_check.click()
+    page.wait_for_timeout(400)
+    after = page.locator(".task-card", has_text="Kirrung Talweg auffüllen").locator(".task-check").get_attribute("aria-pressed")
+    check("UI: Aufgabe umschaltbar", before != after, f"{before} -> {after}")
+    page.locator(".task-card", has_text="Kirrung Talweg auffüllen").locator(".task-check").click()
+    page.wait_for_timeout(700)
+
+    # 8) Karten-Panel: Ebenen & Offline-Übersicht
+    page.locator(".sidebar .nav-item", has_text="Karte").click()
+    page.wait_for_selector(".map-shell")
+    wait_map(page)
+    page.locator(".map-top-actions .map-tool-btn").first.click()
+    page.wait_for_selector(".map-panel")
+    check("UI: Kartenpanel öffnet", page.locator(".map-panel").count() == 1)
+    panel_text = page.locator(".map-panel").inner_text()
+    check("UI: Offline-Bereich sichtbar", "offline-karten" in panel_text.lower() and "kacheln" in panel_text.lower(), panel_text[:160])
+    page.locator(".map-panel").get_by_role("button", name="Kartenpanel schließen").click()
+    context.close()
+
+
+
+def _save_optimized_preview(src: Path, dest: Path, max_width: int):
+    """Kopiert Screenshot nach docs/ und verkleinert/optimiert ihn fürs Repo (<500 KB)."""
+    try:
+        from PIL import Image
+        with Image.open(src) as img:
+            img = img.convert("RGB")
+            if img.width > max_width:
+                height = round(img.height * max_width / img.width)
+                img = img.resize((max_width, height), Image.LANCZOS)
+            img.save(dest, "PNG", optimize=True)
+        if dest.stat().st_size > 450_000:
+            with Image.open(src) as img:
+                img = img.convert("RGB")
+                if img.width > max_width:
+                    img = img.resize((max_width, round(img.height * max_width / img.width)), Image.LANCZOS)
+                img.save(dest, "JPEG", quality=86, optimize=True)
+        return
+    except Exception:
+        shutil.copyfile(src, dest)
+
+def take_previews(browser, base: str, out_dir: Path, docs_dir: Path | None):
+    print("\n── Vorschaubilder ──")
+    desktop = browser.new_context(viewport={"width": 1440, "height": 900})
+    r = desktop.request.post(f"{base}/api/auth/login", data={"username": USERNAME, "password": PASSWORD})
+    assert r.ok
+    page = desktop.new_page()
+    attach_error_listeners(page, "preview-desktop")
+    page.goto(f"{base}/#/map", wait_until="domcontentloaded")
+    page.wait_for_selector(".app-shell", timeout=20000)
+    wait_map(page)
+    page.wait_for_timeout(1800)
+    desktop_shot = out_dir / "preview-desktop.png"
+    page.screenshot(path=str(desktop_shot))
+    check("Preview: Desktop-Screenshot erstellt", desktop_shot.exists())
+
+    mobile_ctx = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True, device_scale_factor=3)
+    r = mobile_ctx.request.post(f"{base}/api/auth/login", data={"username": USERNAME, "password": PASSWORD})
+    assert r.ok
+    mpage = mobile_ctx.new_page()
+    attach_error_listeners(mpage, "preview-mobile")
+    mpage.goto(f"{base}/#/map", wait_until="domcontentloaded")
+    mpage.wait_for_selector(".app-shell", timeout=20000)
+    wait_map(mpage)
+    mpage.wait_for_timeout(1800)
+    mobile_shot = out_dir / "preview-mobile.png"
+    mpage.screenshot(path=str(mobile_shot))
+    check("Preview: Mobile-Screenshot erstellt", mobile_shot.exists())
+
+    if docs_dir is not None:
+        docs_dir.mkdir(parents=True, exist_ok=True)
+        _save_optimized_preview(desktop_shot, docs_dir / "preview.png", max_width=1440)
+        _save_optimized_preview(mobile_shot, docs_dir / "preview-mobile.png", max_width=390)
+        print(f"  Vorschaubilder nach {docs_dir} kopiert/optimiert.")
+    mobile_ctx.close()
+    desktop.close()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base-url", default="http://127.0.0.1:8801")
+    parser.add_argument("--out-dir", default="/tmp/rc-ui")
+    parser.add_argument("--docs-dir", default="")
+    parser.add_argument("--skip-layout", action="store_true")
+    args = parser.parse_args()
+    base = args.base_url.rstrip("/")
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    docs_dir = Path(args.docs_dir) if args.docs_dir else None
+
+    status = api_status(base)
+    with sync_playwright() as p:
+        browser = p.chromium.launch(headless=True)
+        print("── Auth / Setup ──")
+        context = browser.new_context(viewport={"width": 1440, "height": 900})
+        page = context.new_page()
+        attach_error_listeners(page, "setup")
+        if status.get("setup_required"):
+            page.goto(base, wait_until="domcontentloaded")
+            page.wait_for_selector(".auth-page", timeout=15000)
+            check_layout(page, "setup 1440px")
+            do_setup(page, base)
+            check("Setup: Admin angelegt und Karte geladen", page.locator(".app-shell").count() == 1)
+        else:
+            check("Setup: bereits eingerichtet (Login-Modus)", True)
+            do_login(page, base)
+            check("Login: angemeldet und Karte geladen", page.locator(".app-shell").count() == 1)
+
+        # Demo-Daten seeden und Vorschaubilder aufnehmen
+        seed_demo(page)
+        check("Seed: Marker auf Karte sichtbar", page.locator(".rc-marker").count() >= 6, f"count={page.locator('.rc-marker').count()}")
+        context.close()
+
+        take_previews(browser, base, out_dir, docs_dir)
+
+        if not args.skip_layout:
+            run_layout_sweep(browser, base, out_dir)
+        run_interactions(browser, base, out_dir)
+        run_pwa_and_offline(browser, base, out_dir)
+        browser.close()
+
+    failed = [r for r in RESULTS if not r[0]]
+    print("\n──────────────────────────────────────────────")
+    print(f"Ergebnis: {len(RESULTS) - len(failed)} passed / {len(failed)} failed")
+    if CONSOLE_ERRORS:
+        print(f"Konsolenfehler ({len(CONSOLE_ERRORS)}):")
+        for err in CONSOLE_ERRORS[:20]:
+            print("  -", err)
+    if failed:
+        print("Fehlgeschlagene Checks:")
+        for _, name, detail in failed:
+            print(f"  - {name}: {detail}")
+        sys.exit(1)
+    if CONSOLE_ERRORS:
+        sys.exit(1)
+    print("Alle UI/PWA/Offline-Checks grün.")
+
+
+if __name__ == "__main__":
+    main()
