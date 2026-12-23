@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 
 import { KillFormModal } from "../components/forms";
 import { ConfirmDialog, EmptyState, PageHeader } from "../components/ui";
-import { downloadText, formatDateTime, getSpecies, killsToCsv } from "../constants";
+import { downloadText, entryWeatherText, formatDateTime, getSpecies, killsToCsv } from "../constants";
 import { useApp } from "../store";
 
 export default function KillsPage() {
@@ -170,6 +170,9 @@ export default function KillsPage() {
                         ? ` · ${data.distance_m} m`
                         : ""}
                     </p>
+                  ) : null}
+                  {entryWeatherText(data) ? (
+                    <p className="event-meta event-meta--weapon">🌡️ {entryWeatherText(data)}</p>
                   ) : null}
                   {data.note ? <p className="event-note">{data.note}</p> : null}
                   <p className="event-coords">

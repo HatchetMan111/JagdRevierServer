@@ -3,7 +3,16 @@ import React, { useCallback, useEffect, useState } from "react";
 import AuthScreen from "./components/AuthScreen";
 import MapView from "./components/MapView";
 import { Modal, ToastStack } from "./components/ui";
-import { APP_VERSION, formatDateTime, moonInfo, weatherInfo, windDirection } from "./constants";
+import {
+  APP_VERSION,
+  formatDateTime,
+  formatTemperature,
+  formatWind,
+  moonInfo,
+  weatherInfo,
+  windArrowRotation,
+  windDirection,
+} from "./constants";
 import BookingsPage from "./pages/BookingsPage";
 import DiaryPage from "./pages/DiaryPage";
 import KillsPage from "./pages/KillsPage";
@@ -223,6 +232,18 @@ export default function App() {
                   {Math.round(Number(weather.temp))}°
                 </span>
               ) : null}
+              {weather ? (
+                <span className="weather-wind-chip" title={`Wind ${formatWind(weather.wind, weather.wind_dir)}`}>
+                  <span
+                    className="wind-arrow"
+                    aria-hidden="true"
+                    style={{ transform: `rotate(${windArrowRotation(weather.wind_dir)}deg)` }}
+                  >
+                    ↑
+                  </span>
+                  <span className="weather-wind-label">{windDirection(weather.wind_dir)}</span>
+                </span>
+              ) : null}
               <span aria-hidden="true">{moon.emoji}</span>
             </button>
             <button
@@ -301,7 +322,7 @@ export default function App() {
               {wInfo ? wInfo.emoji : "🌤️"}
             </span>
             <div>
-              <strong>{weather ? `${Math.round(Number(weather.temp))} °C` : "Keine Wetterdaten"}</strong>
+              <strong>{weather ? formatTemperature(weather.temp) : "Keine Wetterdaten"}</strong>
               <span>
                 {weather
                   ? `${wInfo.label} · gefühlt ${Math.round(Number(weather.feels))} °C`
@@ -313,8 +334,15 @@ export default function App() {
             <dl className="weather-grid">
               <div>
                 <dt>Wind</dt>
-                <dd>
-                  {Math.round(Number(weather.wind))} km/h {windDirection(weather.wind_dir)}
+                <dd className="weather-wind-value">
+                  <span
+                    className="wind-arrow"
+                    aria-hidden="true"
+                    style={{ transform: `rotate(${windArrowRotation(weather.wind_dir)}deg)` }}
+                  >
+                    ↑
+                  </span>{" "}
+                  {formatWind(weather.wind, weather.wind_dir)}
                 </dd>
               </div>
               <div>

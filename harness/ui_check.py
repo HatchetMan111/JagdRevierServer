@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
 import time
@@ -24,6 +25,13 @@ REVIER_NAME = "Waldrevier Sonnenberg"
 
 RESULTS: list[tuple[bool, str, str]] = []
 CONSOLE_ERRORS: list[str] = []
+
+
+def fmt_distance(meters) -> str:
+    value = int(round(float(meters)))
+    if value < 1000:
+        return f"{value} m"
+    return f"{value / 1000:.2f}".replace(".", ",") + " km"
 
 
 def check(name: str, cond: bool, detail: str = "") -> bool:
@@ -278,13 +286,13 @@ async () => {
     {id: w1, kind: 'weapon', data: {name: 'Büchse .308', weapon_type: 'Büchse', caliber: '.308 Win', serial: 'RC-308-01', optic: '2,5–10×50', notes: 'Hauptwaffe für Rehwild und Schwarzwild.'}, updated_at: past(54.8)},
     {id: w2, kind: 'weapon', data: {name: 'Flinte 12/76', weapon_type: 'Flinte', caliber: '12/76', serial: '', optic: '', notes: 'Für Niederwild und Fuchs.'}, updated_at: past(54.6)},
 
-    {id: '22222222-2222-4222-8222-222222222201', kind: 'sighting', data: {species: 'rehwild', count: 3, observed_at: past(125), note: 'Ricke mit zwei Kitzen auf der Wiese.', lat: 50.8936, lng: 10.7291}, updated_at: past(54)},
+    {id: '22222222-2222-4222-8222-222222222201', kind: 'sighting', data: {species: 'rehwild', count: 3, observed_at: past(125), distance_m: 120, weather_temp: 7, weather_wind_kmh: 14, weather_wind_dir: 315, weather_wind_label: 'NW', weather_code: 2, note: 'Ricke mit zwei Kitzen auf der Wiese.', lat: 50.8936, lng: 10.7291}, updated_at: past(54)},
     {id: '22222222-2222-4222-8222-222222222202', kind: 'sighting', data: {species: 'schwarzwild', count: 5, observed_at: past(1500), note: 'Rotte zieht Richtung Buchenhang.', lat: 50.8902, lng: 10.7321}, updated_at: past(53)},
-    {id: '22222222-2222-4222-8222-222222222203', kind: 'sighting', data: {species: 'fuchs', count: 1, observed_at: past(180), note: 'Fuchs am Waldrand.', lat: 50.8921, lng: 10.7254}, updated_at: past(52)},
+    {id: '22222222-2222-4222-8222-222222222203', kind: 'sighting', data: {species: 'fuchs', count: 1, observed_at: past(180), distance_m: 64, weather_temp: 7, weather_wind_kmh: 14, weather_wind_dir: 315, weather_wind_label: 'NW', weather_code: 2, note: 'Fuchs am Waldrand.', lat: 50.8921, lng: 10.7254}, updated_at: past(52)},
     {id: '22222222-2222-4222-8222-222222222204', kind: 'sighting', data: {species: 'damwild', count: 2, observed_at: past(3100), note: 'Zwei Tiere auf dem Wechsel.', lat: 50.8865, lng: 10.7262}, updated_at: past(51)},
 
-    {id: '33333333-3333-4333-8333-333333333301', kind: 'kill', data: {species: 'rehwild', sex: 'männlich', age: 'Altier', weight_kg: 18.5, weapon_id: w1, weapon_name: 'Büchse .308', caliber: '.308 Win', hunter: 'Max Jäger', distance_m: 80, hunted_at: past(7400), note: 'Schuss auf 80 m, Flucht 30 m.', lat: 50.8933, lng: 10.7275}, updated_at: past(50)},
-    {id: '33333333-3333-4333-8333-333333333302', kind: 'kill', data: {species: 'schwarzwild', sex: 'weiblich', age: 'Jungtier', weight_kg: 62.0, weapon_id: w1, weapon_name: 'Büchse .308', caliber: '.308 Win', hunter: 'Revierverwalter', distance_m: 55, hunted_at: past(2900), note: 'Überläufer, 62 kg.', lat: 50.8959, lng: 10.7311}, updated_at: past(49)},
+    {id: '33333333-3333-4333-8333-333333333301', kind: 'kill', data: {species: 'rehwild', sex: 'männlich', age: 'Altier', weight_kg: 18.5, weapon_id: w1, weapon_name: 'Büchse .308', caliber: '.308 Win', hunter: 'Max Jäger', distance_m: 80, weather_temp: 7, weather_wind_kmh: 14, weather_wind_dir: 315, weather_wind_label: 'NW', weather_code: 2, hunted_at: past(7400), note: 'Schuss auf 80 m, Flucht 30 m.', lat: 50.8933, lng: 10.7275}, updated_at: past(50)},
+    {id: '33333333-3333-4333-8333-333333333302', kind: 'kill', data: {species: 'schwarzwild', sex: 'weiblich', age: 'Jungtier', weight_kg: 62.0, weapon_id: w1, weapon_name: 'Büchse .308', caliber: '.308 Win', hunter: 'Revierverwalter', distance_m: 55, weather_temp: 7, weather_wind_kmh: 14, weather_wind_dir: 315, weather_wind_label: 'NW', weather_code: 2, hunted_at: past(2900), note: 'Überläufer, 62 kg.', lat: 50.8959, lng: 10.7311}, updated_at: past(49)},
     {id: '33333333-3333-4333-8333-333333333303', kind: 'kill', data: {species: 'damwild', sex: 'männlich', age: 'Altier', weight_kg: 74.0, weapon_id: w1, weapon_name: 'Büchse .308', caliber: '.308 Win', hunter: 'Max Jäger', distance_m: 120, hunted_at: past(17300), note: 'Ansitz Waldwiese.', lat: 50.8888, lng: 10.7246}, updated_at: past(48)},
 
     {id: '44444444-4444-4444-8444-444444444401', kind: 'task', data: {title: 'Kirrung Talweg auffüllen', due_date: dayStr(1), assignee: 'Max Jäger', note: 'Mais und Salzlecke nachfüllen.', done: false}, updated_at: past(47)},
@@ -292,9 +300,9 @@ async () => {
     {id: '44444444-4444-4444-8444-444444444403', kind: 'task', data: {title: 'Wildschaden am Feldrand prüfen', due_date: dayStr(-2), assignee: 'Max Jäger', note: 'Frische Fegestelle gemeldet.', done: false}, updated_at: past(45)},
     {id: '44444444-4444-4444-8444-444444444404', kind: 'task', data: {title: 'Sitzbretter kontrollieren', due_date: dayStr(-5), assignee: 'Revierverwalter', note: 'Erledigt vor der Drückjagd.', done: true}, updated_at: past(44)},
 
-    {id: '88888888-8888-4888-8888-888888888801', kind: 'diary', data: {hunt_type: 'ansitz', occurred_at: past(7250), end_at: past(7120), marker_id: m1, marker_name: 'Alte Eiche', place: 'Alte Eiche', hunter: 'Max Jäger', weather: 'Nebel', temperature_c: 4, wind: 'NW 2, leicht', observation: 'Ricke mit Kitz auf der Lichtung, zog ruhig Richtung Waldrand.', harvest: '', notes: 'Ruhiger Morgen, gute Sicht trotz Nebel.'}, updated_at: past(40)},
-    {id: '88888888-8888-4888-8888-888888888802', kind: 'diary', data: {hunt_type: 'pirsch', occurred_at: past(2900), end_at: past(2840), marker_id: '', marker_name: '', place: 'Buchenhang / Wechsel', hunter: 'Revierverwalter', weather: 'Bewölkt', temperature_c: 8, wind: 'W 4', observation: 'Frische Fährten und Wühlstellen am Wechsel.', harvest: 'Schwarzwild Überläufer 62 kg, Schuss auf 55 m', notes: 'Sofort nach dem Schuss geflüchtet, kurze Nachsuche.'}, updated_at: past(39)},
-    {id: '88888888-8888-4888-8888-888888888803', kind: 'diary', data: {hunt_type: 'drueckjagd', occurred_at: past(17300), end_at: past(17180), marker_id: m3, marker_name: 'Waldwiese', place: 'Waldwiese', hunter: 'Max Jäger', weather: 'Regen', temperature_c: 9, wind: 'SW 5', observation: 'Damwild trat aus dem Fichtenbestand auf die Wiese.', harvest: 'Damwild Altier 74 kg', notes: 'Drückjagd mit drei Schützen, sauberer Schuss.'}, updated_at: past(38)},
+    {id: '88888888-8888-4888-8888-888888888801', kind: 'diary', data: {hunt_type: 'ansitz', occurred_at: past(7250), end_at: past(7120), marker_id: m1, marker_name: 'Alte Eiche', place: 'Alte Eiche', hunter: 'Max Jäger', weather: 'Nebel', temperature_c: 4, wind: 'NW 2, leicht', distance_m: 120, observation: 'Ricke mit Kitz auf der Lichtung, zog ruhig Richtung Waldrand.', harvest: '', notes: 'Ruhiger Morgen, gute Sicht trotz Nebel.'}, updated_at: past(40)},
+    {id: '88888888-8888-4888-8888-888888888802', kind: 'diary', data: {hunt_type: 'pirsch', occurred_at: past(2900), end_at: past(2840), marker_id: '', marker_name: '', place: 'Buchenhang / Wechsel', hunter: 'Revierverwalter', weather: 'Bewölkt', temperature_c: 8, wind: 'W 4', distance_m: 55, observation: 'Frische Fährten und Wühlstellen am Wechsel.', harvest: 'Schwarzwild Überläufer 62 kg, Schuss auf 55 m', notes: 'Sofort nach dem Schuss geflüchtet, kurze Nachsuche.'}, updated_at: past(39)},
+    {id: '88888888-8888-4888-8888-888888888803', kind: 'diary', data: {hunt_type: 'drueckjagd', occurred_at: past(17300), end_at: past(17180), marker_id: m3, marker_name: 'Waldwiese', place: 'Waldwiese', hunter: 'Max Jäger', weather: 'Regen', temperature_c: 9, wind: 'SW 5', distance_m: 110, observation: 'Damwild trat aus dem Fichtenbestand auf die Wiese.', harvest: 'Damwild Altier 74 kg', notes: 'Drückjagd mit drei Schützen, sauberer Schuss.'}, updated_at: past(38)},
 
     {id: '55555555-5555-4555-8555-555555555501', kind: 'booking', data: {marker_id: m1, marker_name: 'Alte Eiche', start_at: localAt(1, 6, 0), end_at: localAt(1, 8, 0), hunter: 'Max Jäger', note: 'Ansitz auf Rehwild.'}, updated_at: past(43)},
     {id: '55555555-5555-4555-8555-555555555502', kind: 'booking', data: {marker_id: m2, marker_name: 'Buchenhang', start_at: localAt(1, 6, 30), end_at: localAt(1, 8, 30), hunter: 'Revierverwalter', note: 'Schwarzwild-Wechsel.'}, updated_at: past(42)},
@@ -520,11 +528,71 @@ def run_interactions(browser, base: str, out_dir: Path):
     context = browser.new_context(viewport={"width": 1440, "height": 900})
     login_res = context.request.post(f"{base}/api/auth/login", data={"username": USERNAME, "password": PASSWORD})
     assert login_res.ok
+    context.route(
+        "https://api.open-meteo.com/**",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "current": {
+                        "temperature_2m": 7.4,
+                        "apparent_temperature": 5.1,
+                        "precipitation": 0.0,
+                        "weather_code": 2,
+                        "wind_speed_10m": 14.0,
+                        "wind_direction_10m": 315,
+                    },
+                    "daily": {
+                        "sunrise": ["2026-12-23T08:12"],
+                        "sunset": ["2026-12-23T16:38"],
+                    },
+                }
+            ),
+        ),
+    )
     page = context.new_page()
     attach_error_listeners(page, "interactions")
     page.goto(f"{base}/#/map", wait_until="domcontentloaded")
     page.wait_for_selector(".app-shell", timeout=20000)
     wait_map(page)
+    page.wait_for_function(
+        "() => (document.querySelector('.map-weather-badge')?.innerText || '').includes('7 °C')",
+        timeout=10000,
+    )
+    badge_text = page.locator(".map-weather-badge").inner_text()
+    topbar_weather = page.locator(".weather-chip").inner_text()
+    check(
+        "Wetter: Temperatur & Windrichtung auf Karte",
+        "7 °C" in badge_text and "14 km/h aus NW" in badge_text,
+        badge_text,
+    )
+    check(
+        "Wetter: Temperatur & Windrichtung in der Topbar",
+        "7°" in topbar_weather and "NW" in topbar_weather,
+        topbar_weather,
+    )
+
+    # 0) Entfernungsmesser auf der Karte
+    page.get_by_label("Entfernung auf der Karte messen").click()
+    page.wait_for_selector(".map-banner--measure")
+    box = page.locator(".map-canvas").bounding_box()
+    page.locator(".map-canvas").click(position={"x": box["width"] * 0.35, "y": box["height"] * 0.45})
+    page.locator(".map-canvas").click(position={"x": box["width"] * 0.62, "y": box["height"] * 0.45})
+    page.wait_for_function(
+        "() => (document.querySelector('.map-banner--measure')?.innerText || '').includes('Richtung')",
+        timeout=10000,
+    )
+    measure_text = page.locator(".map-banner--measure").inner_text()
+    check(
+        "Karte: Entfernungsmesser zeigt Meter und Richtung",
+        bool(re.search(r"\d+(?:,\d+)? (?:m|km)", measure_text)) and "Richtung" in measure_text,
+        measure_text,
+    )
+    stored_measure = page.evaluate("() => JSON.parse(localStorage.getItem('rc_last_measurement') || 'null')")
+    check("Karte: letzte Messung gespeichert", bool(stored_measure and stored_measure.get("meters", 0) > 0), str(stored_measure))
+    page.locator(".map-banner--measure").get_by_role("button", name="Fertig").click()
+    check("Karte: Messmodus beendet", page.locator(".map-banner--measure").count() == 0)
 
     # 1) Marker über FAB + Karte anlegen
     page.locator(".map-fab").click()
@@ -560,10 +628,31 @@ def run_interactions(browser, base: str, out_dir: Path):
     page.wait_for_selector(".modal")
     page.get_by_label("Wildart").select_option("fuchs")
     page.get_by_label("Anzahl").fill("2")
+    last_btn = page.get_by_role("button", name=re.compile("Letzte Messung übernehmen"))
+    check("UI: Letzte Messung im Beobachtungsformular", last_btn.count() == 1)
+    last_btn.click()
+    applied_distance = page.get_by_label("Entfernung in m (optional)").input_value()
+    check(
+        "UI: Messung in Entfernung übernommen",
+        applied_distance == str(stored_measure["meters"]),
+        f"{applied_distance} vs {stored_measure['meters']}",
+    )
+    weather_note = page.locator(".weather-snapshot-note").inner_text()
+    check(
+        "UI: Aktuelles Wetter im Beobachtungsformular",
+        "7 °C" in weather_note and "14 km/h aus NW" in weather_note,
+        weather_note,
+    )
     page.get_by_label("Notiz (optional)").fill("UI-Test-Sichtung")
     page.get_by_role("button", name="Speichern").click()
     page.wait_for_selector(".event-card:has-text('UI-Test-Sichtung')", timeout=10000)
     check("UI: Sichtung angelegt", page.locator(".event-card:has-text('UI-Test-Sichtung')").count() == 1)
+    sighting_text = page.locator(".event-card:has-text('UI-Test-Sichtung')").inner_text()
+    check(
+        "UI: Entfernung & Wetter an Sichtung gespeichert",
+        f"📏 {fmt_distance(stored_measure['meters'])}" in sighting_text and "7 °C · NW 14 km/h" in sighting_text,
+        sighting_text,
+    )
     card = page.locator(".event-card:has-text('UI-Test-Sichtung')")
     card.get_by_role("button", name="Löschen").click()
     page.wait_for_selector(".modal")
@@ -590,6 +679,11 @@ def run_interactions(browser, base: str, out_dir: Path):
         "UI: Schütze & Entfernung im Abschuss-Formular",
         page.get_by_label("Schütze (optional)").count() == 1
         and page.get_by_label("Entfernung in m (optional)").count() == 1,
+    )
+    check(
+        "UI: Letzte Messung & Wetter im Abschuss-Formular",
+        page.get_by_role("button", name=re.compile("Letzte Messung übernehmen")).count() == 1
+        and "14 km/h aus NW" in page.locator(".weather-snapshot-note").inner_text(),
     )
     page.locator(".modal").get_by_role("button", name="Abbrechen").click()
     page.wait_for_timeout(200)
@@ -625,16 +719,23 @@ def run_interactions(browser, base: str, out_dir: Path):
     page.get_by_label("Ort / Revierteil").fill("UI-Test-Wald")
     page.get_by_label("Anblick / Beobachtungen").fill("UI-Test-Anblick auf der Wiese")
     page.get_by_label("Abschuss / Strecke (optional)").fill("UI-Test-Abschuss")
+    page.get_by_role("button", name=re.compile("Letzte Messung übernehmen")).click()
+    diary_card_text_before = page.get_by_label("Entfernung in m (optional)").input_value()
+    check("UI: Messung im Tagebuch übernommen", diary_card_text_before == str(stored_measure["meters"]), diary_card_text_before)
     page.get_by_role("button", name="Speichern").click()
     page.wait_for_selector(".diary-card:has-text('UI-Test-Anblick auf der Wiese')", timeout=10000)
-    check("UI: Tagebucheintrag angelegt", page.locator(".diary-card:has-text('UI-Test-Anblick auf der Wiese')").count() == 1)
+    check(
+        "UI: Tagebucheintrag mit Entfernung angelegt",
+        page.locator(".diary-card:has-text('UI-Test-Anblick auf der Wiese')").count() == 1
+        and f"📏 {fmt_distance(stored_measure['meters'])}" in page.locator(".diary-card:has-text('UI-Test-Anblick auf der Wiese')").inner_text(),
+    )
     with page.expect_download(timeout=10000) as diary_dl_info:
         page.get_by_role("button", name="CSV-Export").click()
     diary_dl = diary_dl_info.value
     diary_content = Path(diary_dl.path()).read_text(encoding="utf-8-sig")
     check(
         "UI: Tagebuch-CSV exportiert",
-        diary_dl.suggested_filename.startswith("jagdtagebuch-") and "Anblick" in diary_content and "UI-Test-Anblick auf der Wiese" in diary_content,
+        diary_dl.suggested_filename.startswith("jagdtagebuch-") and "Anblick" in diary_content and "Entfernung (m)" in diary_content and "UI-Test-Anblick auf der Wiese" in diary_content,
         diary_dl.suggested_filename,
     )
     page.locator(".diary-card", has_text="UI-Test-Anblick auf der Wiese").get_by_role("button", name="Löschen").click()

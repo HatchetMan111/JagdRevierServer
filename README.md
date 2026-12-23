@@ -26,6 +26,15 @@ offline.
 - **Revierkarte** (Leaflet) mit OSM Standard oder OpenTopoMap, Reviergrenze zeichnen,
   Kanzeln/Sitze/Wildkameras/Fallen/Kirrungen/Futterstellen als Marker, Sichtungen und
   Strecke direkt auf der Karte verorten.
+- **Entfernungsmesser auf der Karte**: 📏-Werkzeug aktivieren, Start- und Zielpunkt
+  antippen (optional „Standort als Start“ per GPS) – die App zeigt Entfernung (m/km) und
+  Peilung/Himmelsrichtung. Die letzte Messung lässt sich in Beobachtung, Abschuss und
+  Jagdtagebuch mit einem Klick als Entfernung übernehmen und wird dort gespeichert.
+- **Aktuelles Wetter & Wind**: Temperatur, Windgeschwindigkeit und Windrichtung werden
+  live von Open-Meteo geladen und in der Topbar, als Karten-Badge (mit Windpfeil) und im
+  Wetter-Dialog angezeigt. Neue Sichtungen/Abschüsse speichern den Wetterstand automatisch
+  als Schnappschuss; das Jagdtagebuch übernimmt Temperatur/Wind beim Anlegen und per
+  Knopfdruck.
 - **Jagdtagebuch**: Chronologische Einträge nach Monat gruppiert mit Jagdart (Ansitz,
   Pirsch, Drückjagd, Gesellschaftsjagd, Revierarbeit), Zeitraum, Einrichtung/Ort, Jäger,
   Wetter/Temperatur/Wind (aktuelles Revierwetter per Klick übernehmen), Anblick,
@@ -176,7 +185,7 @@ cd frontend && npm ci && npm run build
 python3 harness/ui_check.py --base-url http://127.0.0.1:8801 --out-dir harness/screenshots
 ```
 
-Getestet: 19 pytest-Tests, 248 Assertions im Installer-Harness, 778 Playwright-Checks
+Getestet: 19 pytest-Tests, 248 Assertions im Installer-Harness, 789 Playwright-Checks
 (Layout 320–1920 px inkl. Tagebuch/Waffen/Mehr, Setup-Ortssuche + Umkreis, CRUD, CSV,
 PWA-Manifest/Icons/Service Worker inkl. Asset-Precache, Offline-Reload, Offline-Outbox-Sync).
 Details und Live-Test-Ergebnisse: siehe unten.

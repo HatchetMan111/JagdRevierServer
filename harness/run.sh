@@ -147,7 +147,7 @@ case "$cmd" in
         if [[ "$script" == *"setup-inner.sh"* ]]; then
           if [[ -f "$STATE/setup_fail" ]]; then echo "mock: setup-inner.sh fehlgeschlagen" >&2; exit 1; fi
           if [[ -f "$STATE/no_static" ]]; then rm -f "$STATE/$id.static"; else touch "$STATE/$id.static"; fi
-          echo "1.1.0" > "$STATE/$id.version"
+          echo "1.2.0" > "$STATE/$id.version"
           printf 'RC_PORT=%s\nRC_HTTPS_PORT=%s\nRC_DATA_DIR=/var/lib/reviercockpit\nRC_FRONTEND_DIST=/opt/reviercockpit/frontend/dist\nRC_COOKIE_SECURE=0\n' "${PORT:-8801}" "${HTTPS_PORT:-8443}" > "$STATE/$id.env"
           touch "$STATE/$id.service-active"
           echo "mock: setup-inner.sh ausgeführt (Port ${PORT:-?}, TZ ${TZ_NAME:-?}, Quelle ${SOURCE_TARBALL_URL:-?})"
@@ -534,7 +534,7 @@ assert_out "PWA/Offline per HTTPS vom Host erreichbar: https://10.120.5.201:8443
 assert_out "RevierCockpit ist bereit"
 assert_out "Web-UI:      http://10.120.5.201:8801"
 assert_out "PWA/Offline: https://10.120.5.201:8443"
-assert_out "RevierCockpit: v1.1.0 (HatchetMan111/JagdRevierServer)"
+assert_out "RevierCockpit: v1.2.0 (HatchetMan111/JagdRevierServer)"
 assert_out "Ressourcen:  2 vCPU, 2048 MB RAM, 8 GB Disk (local-lvm)"
 assert_out "Update:"
 assert_out "Deinstall:"
@@ -638,7 +638,7 @@ assert_exit 0
 assert_out "Container:  200 (reviercockpit) – running"
 assert_out "Service:    reviercockpit läuft (Port 8801)"
 assert_out "HTTPS/PWA:  reviercockpit-https läuft (Port 8443)"
-assert_out "Version:    RevierCockpit v1.1.0"
+assert_out "Version:    RevierCockpit v1.2.0"
 assert_out "Web-UI:     http://10.120.5.201:8801  (HTTP 200)"
 assert_out "PWA/Offline: https://10.120.5.201:8443  (HTTP 200)"
 assert_out "Daten:      /var/lib/reviercockpit (512K)"
@@ -775,7 +775,7 @@ assert_calls 1 "pct exec 215 -- env PORT=9123"
 assert_calls 1 "TZ_NAME=Europe/Vienna"
 assert_out "http://192.168.1.50:9123"
 assert_out "Geheim123"
-assert_out "RevierCockpit: v1.1.0"
+assert_out "RevierCockpit: v1.2.0"
 assert_out "SSH-Public-Key wird in den Container installiert"
 
 t "J2 --privileged setzt unprivileged=0"

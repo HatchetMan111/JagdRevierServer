@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 
 import { SightingFormModal } from "../components/forms";
 import { ConfirmDialog, EmptyState, PageHeader } from "../components/ui";
-import { formatDateTime, getSpecies } from "../constants";
+import { entryWeatherText, formatDateTime, formatDistance, getSpecies } from "../constants";
 import { useApp } from "../store";
 
 export default function SightingsPage() {
@@ -97,6 +97,17 @@ export default function SightingsPage() {
                     <span className="pill">{data.count || 1} Stück</span>
                   </div>
                   <p className="event-meta">{formatDateTime(data.observed_at)}</p>
+                  {data.distance_m !== null && data.distance_m !== undefined || entryWeatherText(data) ? (
+                    <p className="event-meta event-meta--weapon">
+                      {data.distance_m !== null && data.distance_m !== undefined
+                        ? `📏 ${formatDistance(data.distance_m)}`
+                        : null}
+                      {data.distance_m !== null && data.distance_m !== undefined && entryWeatherText(data)
+                        ? " · "
+                        : ""}
+                      {entryWeatherText(data) ? `🌡️ ${entryWeatherText(data)}` : ""}
+                    </p>
+                  ) : null}
                   {data.note ? <p className="event-note">{data.note}</p> : null}
                   <p className="event-coords">
                     {Number(data.lat).toFixed(5)}° N, {Number(data.lng).toFixed(5)}° O

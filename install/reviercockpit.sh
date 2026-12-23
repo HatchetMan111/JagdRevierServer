@@ -28,7 +28,7 @@
 set -Eeuo pipefail
 
 # ── Defaults / Metadaten ────────────────────────────────────────────────────
-INSTALLER_VERSION="1.1.0"
+INSTALLER_VERSION="1.2.0"
 APP_NAME="RevierCockpit"
 APP_SLUG="reviercockpit"
 SERVICE_NAME="reviercockpit"

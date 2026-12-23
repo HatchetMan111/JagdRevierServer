@@ -2,7 +2,7 @@ import React, { useMemo, useState } from "react";
 
 import { DiaryFormModal } from "../components/forms";
 import { ConfirmDialog, EmptyState, PageHeader } from "../components/ui";
-import { diaryToCsv, downloadText, formatDateTime, getDiaryType } from "../constants";
+import { diaryToCsv, downloadText, formatDateTime, formatDistance, getDiaryType } from "../constants";
 import { useApp } from "../store";
 
 function monthLabel(iso) {
@@ -171,6 +171,9 @@ export default function DiaryPage() {
                     ? `${Number(d.temperature_c).toFixed(0)} °C`
                     : null,
                   d.wind,
+                  d.distance_m !== null && d.distance_m !== undefined
+                    ? `📏 ${formatDistance(d.distance_m)}`
+                    : null,
                 ].filter(Boolean);
                 return (
                   <article key={item.id} className="event-card diary-card">

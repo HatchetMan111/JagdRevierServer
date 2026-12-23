@@ -5,9 +5,18 @@ import { useApp } from "../store";
 import {
   MARKER_TYPES,
   TILE_LAYERS,
+  bearingDegrees,
+  compassLabel,
   formatDateTime,
+  formatDistance,
+  formatTemperature,
+  formatWind,
   getMarkerType,
   getSpecies,
+  haversineMeters,
+  saveLastMeasurement,
+  weatherInfo,
+  windArrowRotation,
 } from "../constants";
 import { clearTiles, tileStats } from "../db";
 import { countTiles, createCachedTileLayer, downloadTiles } from "../tiles";
@@ -39,7 +48,7 @@ function readLayerPrefs() {
 }
 
 export default function MapView() {
-  const { revier, items, updateRevier, upsertItem, deleteItem, user, toast } = useApp();
+  const { revier, items, updateRevier, upsertItem, deleteItem, user, weather, toast } = useApp();
   const [mapReady, setMapReady] = useState(false);
   const [selectedId, setSelectedId] = useState(null);
   const [addMode, setAddMode] = useState(null);
@@ -51,6 +60,7 @@ export default function MapView() {
   const [panelOpen, setPanelOpen] = useState(false);
   const [layers, setLayers] = useState(readLayerPrefs);
   const [drawing, setDrawing] = useState({ active: false, points: [] });
+  const [measure, setMeasure] = useState({ active: false, points: [] });
   const [viewBounds, setViewBounds] = useState(null);
   const [stats, setStats] = useState({ count: 0, bytes: 0 });
   const [minZoom, setMinZoom] = useState(12);
@@ -62,6 +72,7 @@ export default function MapView() {
   const tileLayerRef = useRef(null);
   const boundaryLayerRef = useRef(null);
   const drawLayerRef = useRef(null);
+  const measureLayerRef = useRef(null);
   const markersLayerRef = useRef(null);
   const sightingsLayerRef = useRef(null);
   const killsLayerRef = useRef(null);
@@ -70,17 +81,26 @@ export default function MapView() {
   const revierRef = useRef(revier);
   const addModeRef = useRef(addMode);
   const drawingRef = useRef(drawing);
+  const measureRef = useRef(measure);
   const cancelDownloadRef = useRef(false);
 
   revierRef.current = revier;
   addModeRef.current = addMode;
   drawingRef.current = drawing;
+  measureRef.current = measure;
 
   clickRef.current = (latlng) => {
     const rounded = {
       lat: Number(latlng.lat.toFixed(6)),
       lng: Number(latlng.lng.toFixed(6)),
     };
+    if (measureRef.current.active) {
+      setMeasure((prev) => ({
+        ...prev,
+        points: [...prev.points, [rounded.lat, rounded.lng]],
+      }));
+      return;
+    }
     if (drawingRef.current.active) {
       setDrawing((prev) => ({
         ...prev,
@@ -118,6 +138,7 @@ export default function MapView() {
     sightingsLayerRef.current = L.layerGroup().addTo(map);
     killsLayerRef.current = L.layerGroup().addTo(map);
     drawLayerRef.current = L.layerGroup().addTo(map);
+    measureLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     setViewBounds(map.getBounds());
     setMapReady(true);
@@ -135,6 +156,7 @@ export default function MapView() {
       tileLayerRef.current = null;
       boundaryLayerRef.current = null;
       drawLayerRef.current = null;
+      measureLayerRef.current = null;
       markersLayerRef.current = null;
       sightingsLayerRef.current = null;
       killsLayerRef.current = null;
@@ -227,6 +249,47 @@ export default function MapView() {
       });
     }
   }, [drawing]);
+
+  // Entfernungsmesser: Gesamtstrecke, Peilung, letzte Messung merken.
+  const measureInfo = useMemo(() => {
+    const pts = measure.points || [];
+    let total = 0;
+    for (let i = 1; i < pts.length; i += 1) {
+      total += haversineMeters(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
+    }
+    const bearing =
+      pts.length >= 2
+        ? bearingDegrees(pts[0][0], pts[0][1], pts[pts.length - 1][0], pts[pts.length - 1][1])
+        : null;
+    return { total, bearing };
+  }, [measure.points]);
+
+  useEffect(() => {
+    if (measure.active && measure.points.length >= 2 && measureInfo.total > 0) {
+      saveLastMeasurement(measureInfo.total);
+    }
+  }, [measure.active, measure.points.length, measureInfo.total]);
+
+  // Messlinie zeichnen.
+  useEffect(() => {
+    const group = measureLayerRef.current;
+    if (!group) return;
+    group.clearLayers();
+    if (!measure.points.length) return;
+    const pts = measure.points.map(([lat, lng]) => [lat, lng]);
+    if (pts.length > 1) {
+      L.polyline(pts, { color: "#3c6e91", weight: 4, opacity: 0.9 }).addTo(group);
+    }
+    pts.forEach((point, index) => {
+      L.circleMarker(point, {
+        radius: 6,
+        color: "#3c6e91",
+        weight: 2,
+        fillColor: index === 0 ? "#d3923b" : "#ffffff",
+        fillOpacity: 1,
+      }).addTo(group);
+    });
+  }, [measure.points, mapReady]);
 
   // Marker / Sichtungen / Strecke zeichnen.
   useEffect(() => {
@@ -540,6 +603,54 @@ export default function MapView() {
     );
   };
 
+  const startMeasure = () => {
+    if (drawing.active || addMode) {
+      toast("Bitte zuerst Zeichnen bzw. Setzen abschließen.", "info");
+      return;
+    }
+    setPanelOpen(false);
+    setFabOpen(false);
+    setMeasure((prev) => (prev.active ? { active: false, points: [] } : { active: true, points: [] }));
+  };
+
+  const finishMeasure = () => {
+    if (measureInfo.total > 0) {
+      saveLastMeasurement(measureInfo.total);
+      toast(
+        `Entfernung ${formatDistance(measureInfo.total)} gemerkt – in Beobachtung, Abschuss und Tagebuch übernehmbar.`,
+        "success"
+      );
+    }
+    setMeasure({ active: false, points: [] });
+  };
+
+  const useMyLocationAsMeasureStart = () => {
+    if (!navigator.geolocation) {
+      toast("Standortbestimmung wird von diesem Browser nicht unterstützt.", "error");
+      return;
+    }
+    if (!window.isSecureContext) {
+      toast("Standortbestimmung braucht HTTPS (z. B. https://…:8443) oder localhost.", "error");
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        const point = [
+          Number(position.coords.latitude.toFixed(6)),
+          Number(position.coords.longitude.toFixed(6)),
+        ];
+        setMeasure({ active: true, points: [point] });
+        const map = mapRef.current;
+        if (map) {
+          map.setView(point, Math.max(map.getZoom(), 16), { animate: true });
+        }
+        toast("Standort als Startpunkt gesetzt – jetzt Ziel auf der Karte antippen.", "success");
+      },
+      () => toast("Standort konnte nicht ermittelt werden.", "error"),
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
+    );
+  };
+
   const canWrite = user && user.role !== "guest";
   const bannerActive = drawing.active || Boolean(addMode);
   const bannerLabel = drawing.active
@@ -592,10 +703,64 @@ export default function MapView() {
         </div>
       ) : null}
 
+      {measure.active ? (
+        <div className="map-banner map-banner--measure" role="status">
+          <span>
+            {measure.points.length === 0
+              ? "📏 Entfernung messen – Startpunkt auf der Karte antippen"
+              : measure.points.length === 1
+                ? "📏 Startpunkt gesetzt – jetzt Zielpunkt auf der Karte antippen"
+                : `📏 ${formatDistance(measureInfo.total)} · Richtung ${compassLabel(measureInfo.bearing)} (${Math.round(measureInfo.bearing)}°)`}
+          </span>
+          <div className="map-banner-actions">
+            {measure.points.length === 0 ? (
+              <button
+                type="button"
+                className="btn btn-small btn-ghost-light"
+                onClick={useMyLocationAsMeasureStart}
+              >
+                📍 Standort als Start
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="btn btn-small btn-ghost-light"
+              onClick={() => setMeasure((prev) => ({ ...prev, points: prev.points.slice(0, -1) }))}
+              disabled={!measure.points.length}
+            >
+              Rückgängig
+            </button>
+            <button
+              type="button"
+              className="btn btn-small btn-ghost-light"
+              onClick={() => setMeasure((prev) => ({ ...prev, points: [] }))}
+              disabled={!measure.points.length}
+            >
+              Leeren
+            </button>
+            <button
+              type="button"
+              className="btn btn-small btn-accent"
+              onClick={finishMeasure}
+              disabled={measure.points.length < 2}
+            >
+              Fertig
+            </button>
+            <button
+              type="button"
+              className="btn btn-small btn-ghost-light"
+              onClick={() => setMeasure({ active: false, points: [] })}
+            >
+              Abbrechen
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       <div className="map-shell">
         <div
           ref={mapElRef}
-          className={`map-canvas${drawing.active || addMode ? " is-placing" : ""}`}
+          className={`map-canvas${drawing.active || addMode || measure.active ? " is-placing" : ""}`}
           aria-label="Revierkarte"
         />
 
@@ -611,6 +776,15 @@ export default function MapView() {
             }}
           >
             🗺️
+          </button>
+          <button
+            type="button"
+            className={`map-tool-btn${measure.active ? " is-active" : ""}`}
+            aria-label="Entfernung auf der Karte messen"
+            title="Entfernung messen (Start → Ziel)"
+            onClick={startMeasure}
+          >
+            📏
           </button>
           <button
             type="button"
@@ -630,6 +804,29 @@ export default function MapView() {
           >
             🎯
           </button>
+        </div>
+
+        <div className="map-weather-badge" role="status" aria-label="Aktuelles Revierwetter">
+          {weather ? (
+            <>
+              <span className="map-weather-main">
+                <span aria-hidden="true">{weatherInfo(weather.code).emoji}</span>
+                <strong>{formatTemperature(weather.temp)}</strong>
+              </span>
+              <span className="map-weather-wind">
+                <span
+                  className="wind-arrow"
+                  aria-hidden="true"
+                  style={{ transform: `rotate(${windArrowRotation(weather.wind_dir)}deg)` }}
+                >
+                  ↑
+                </span>
+                {formatWind(weather.wind, weather.wind_dir)}
+              </span>
+            </>
+          ) : (
+            <span>Wetter wird geladen …</span>
+          )}
         </div>
 
         {panelOpen ? (

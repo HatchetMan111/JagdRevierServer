@@ -2456,3 +2456,96 @@ button:focus-visible {
     border: 1px solid #bbb !important;
   }
 }
+
+/* ── Entfernungsmesser & Wetter-Badge ───────────────────────────────── */
+.wind-arrow {
+  display: inline-block;
+  font-weight: 800;
+  line-height: 1;
+  transform-origin: center;
+}
+
+.weather-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.weather-wind-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--ink-soft);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.weather-wind-label {
+  font-size: 12px;
+  letter-spacing: 0.02em;
+}
+
+.weather-wind-value {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.map-banner--measure {
+  background: #244f66;
+}
+
+.map-weather-badge {
+  position: absolute;
+  top: 104px;
+  left: 12px;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-width: min(220px, calc(100% - 80px));
+  padding: 7px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: var(--shadow-md);
+  color: var(--ink);
+  font-size: 12px;
+  pointer-events: none;
+  backdrop-filter: blur(4px);
+}
+
+.map-weather-main {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 14px;
+}
+
+.map-weather-wind {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.measure-use-btn {
+  align-self: flex-start;
+  margin-top: -2px;
+}
+
+.weather-snapshot-note {
+  margin: 0;
+}
+
+@media (max-width: 560px) {
+  .weather-wind-label {
+    display: none;
+  }
+
+  .map-weather-badge {
+    top: 100px;
+    left: 10px;
+  }
+}

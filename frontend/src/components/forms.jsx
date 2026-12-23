@@ -9,11 +9,16 @@ import {
   SPECIES,
   WEAPON_TYPES,
   formatDateTime,
+  formatDistance,
+  formatTemperature,
+  formatWind,
   fromLocalInput,
+  getLastMeasurement,
   localDateTime,
   parseCoord,
   toLocalInput,
   weatherInfo,
+  weatherSnapshot,
   windDirection,
 } from "../constants";
 import { useApp } from "../store";
@@ -40,6 +45,42 @@ function coordDefaults(revier, coords) {
     lat: coords?.lat ?? revier?.center_lat ?? 51.1657,
     lng: coords?.lng ?? revier?.center_lng ?? 10.4515,
   };
+}
+
+function pickWeatherFields(initial, weather) {
+  const d = initial?.data || {};
+  const existing = {};
+  for (const key of [
+    "weather_temp",
+    "weather_wind_kmh",
+    "weather_wind_dir",
+    "weather_wind_label",
+    "weather_code",
+  ]) {
+    if (d[key] !== undefined) existing[key] = d[key];
+  }
+  return Object.keys(existing).length ? existing : weatherSnapshot(weather);
+}
+
+function CurrentWeatherNote({ weather }) {
+  if (!weather) return null;
+  return (
+    <p className="form-hint-box weather-snapshot-note">
+      🌡️ Aktuell: {formatTemperature(weather.temp)}
+      {formatWind(weather.wind, weather.wind_dir) ? ` · Wind ${formatWind(weather.wind, weather.wind_dir)}` : ""}
+      {" "}– wird beim Speichern mit erfasst.
+    </p>
+  );
+}
+
+function LastMeasureButton({ onUse }) {
+  const last = getLastMeasurement();
+  if (!last) return null;
+  return (
+    <button type="button" className="btn btn-small btn-secondary measure-use-btn" onClick={() => onUse(last.meters)}>
+      📏 Letzte Messung übernehmen ({formatDistance(last.meters)})
+    </button>
+  );
 }
 
 export function MarkerFormModal({ open, onClose, initial, coords, onSubmit }) {
@@ -141,13 +182,14 @@ export function MarkerFormModal({ open, onClose, initial, coords, onSubmit }) {
 }
 
 export function SightingFormModal({ open, onClose, initial, coords, onSubmit }) {
-  const { revier, toast } = useApp();
+  const { revier, weather, toast } = useApp();
   const [form, setForm] = useInitialForm(open, () => ({
     species: initial?.data?.species || "rehwild",
     count: initial?.data?.count ?? 1,
     observed_at: initial?.data?.observed_at
       ? toLocalInput(new Date(initial.data.observed_at))
       : toLocalInput(new Date()),
+    distance_m: initial?.data?.distance_m ?? "",
     note: initial?.data?.note || "",
     ...coordDefaults(revier, coords || initial?.data),
   }));
@@ -158,10 +200,14 @@ export function SightingFormModal({ open, onClose, initial, coords, onSubmit }) 
     const lat = parseCoord(form.lat);
     const lng = parseCoord(form.lng);
     const observed = fromLocalInput(form.observed_at);
+    const distanceRaw = String(form.distance_m ?? "").replace(",", ".").trim();
+    const distance = distanceRaw === "" ? null : Number(distanceRaw);
     if (!SPECIES[form.species]) return toast("Bitte eine Wildart wählen.", "error");
     if (!Number.isInteger(count) || count < 1 || count > 999)
       return toast("Anzahl muss zwischen 1 und 999 liegen.", "error");
     if (!observed) return toast("Bitte Datum und Uhrzeit angeben.", "error");
+    if (distance !== null && (!Number.isFinite(distance) || distance < 0 || distance > 2000))
+      return toast("Entfernung muss zwischen 0 und 2000 m liegen.", "error");
     if (!Number.isFinite(lat) || lat < -90 || lat > 90)
       return toast("Breitengrad muss zwischen -90 und 90 liegen.", "error");
     if (!Number.isFinite(lng) || lng < -180 || lng > 180)
@@ -170,6 +216,8 @@ export function SightingFormModal({ open, onClose, initial, coords, onSubmit }) 
       species: form.species,
       count,
       observed_at: observed,
+      distance_m: distance === null ? null : Math.round(distance),
+      ...pickWeatherFields(initial, weather),
       note: form.note.trim(),
       lat: Number(lat.toFixed(6)),
       lng: Number(lng.toFixed(6)),
@@ -242,6 +290,17 @@ export function SightingFormModal({ open, onClose, initial, coords, onSubmit }) 
             />
           </Field>
         </div>
+        <Field label="Entfernung in m (optional)">
+          <input
+            type="text"
+            inputMode="decimal"
+            value={form.distance_m}
+            onChange={updateField(setForm, "distance_m")}
+            placeholder="z. B. 120 – oder auf der Karte messen"
+          />
+        </Field>
+        <LastMeasureButton onUse={(meters) => setForm((prev) => ({ ...prev, distance_m: String(meters) }))} />
+        <CurrentWeatherNote weather={weather} />
         <Field label="Notiz (optional)">
           <textarea
             rows={3}
@@ -257,7 +316,7 @@ export function SightingFormModal({ open, onClose, initial, coords, onSubmit }) 
 }
 
 export function KillFormModal({ open, onClose, initial, coords, onSubmit }) {
-  const { revier, items, user, toast } = useApp();
+  const { revier, items, user, weather, toast } = useApp();
   const weapons = useMemo(
     () =>
       Object.values(items)
@@ -310,6 +369,7 @@ export function KillFormModal({ open, onClose, initial, coords, onSubmit }) {
       caliber: weapon?.data?.caliber || "",
       hunter: form.hunter.trim(),
       distance_m: distance === null ? null : Math.round(distance),
+      ...pickWeatherFields(initial, weather),
       hunted_at: hunted,
       note: form.note.trim(),
       lat: Number(lat.toFixed(6)),
@@ -414,6 +474,8 @@ export function KillFormModal({ open, onClose, initial, coords, onSubmit }) {
             />
           </Field>
         </div>
+        <LastMeasureButton onUse={(meters) => setForm((prev) => ({ ...prev, distance_m: String(meters) }))} />
+        <CurrentWeatherNote weather={weather} />
         <Field label="Datum & Uhrzeit">
           <input
             type="datetime-local"
@@ -807,6 +869,10 @@ export function WeaponFormModal({ open, onClose, initial, onSubmit }) {
 
 export function DiaryFormModal({ open, onClose, initial, onSubmit }) {
   const { items, user, weather, toast } = useApp();
+  const currentTemp =
+    weather && weather.temp !== undefined && weather.temp !== null ? Math.round(Number(weather.temp)) : "";
+  const currentWind = weather ? formatWind(weather.wind, weather.wind_dir) : "";
+  const currentWeatherLabel = weather ? weatherInfo(weather.code).label : "";
   const markers = useMemo(
     () =>
       Object.values(items)
@@ -823,13 +889,13 @@ export function DiaryFormModal({ open, onClose, initial, onSubmit }) {
     marker_id: initial?.data?.marker_id || "",
     place: initial?.data?.place || "",
     hunter: initial?.data?.hunter || user?.display_name || "",
-    weather: initial?.data?.weather || "",
-    temperature_c: initial?.data?.temperature_c ?? "",
-    wind: initial?.data?.wind || "",
+    weather: initial?.data?.weather || currentWeatherLabel || "",
+    temperature_c: initial?.data?.temperature_c ?? currentTemp,
+    wind: initial?.data?.wind || currentWind || "",
+    distance_m: initial?.data?.distance_m ?? "",
     observation: initial?.data?.observation || "",
     harvest: initial?.data?.harvest || "",
     notes: initial?.data?.notes || "",
-    ...(initial ? {} : {}),
   }));
 
   const applyCurrentWeather = () => {
@@ -842,7 +908,7 @@ export function DiaryFormModal({ open, onClose, initial, onSubmit }) {
         weather.temp !== undefined && weather.temp !== null ? Math.round(Number(weather.temp)) : prev.temperature_c,
       wind:
         weather.wind !== undefined && weather.wind !== null
-          ? `${Math.round(Number(weather.wind))} km/h ${windDirection(weather.wind_dir)}`.trim()
+          ? formatWind(weather.wind, weather.wind_dir)
           : prev.wind,
     }));
   };
@@ -858,6 +924,10 @@ export function DiaryFormModal({ open, onClose, initial, onSubmit }) {
     const temperature = tempRaw === "" ? null : Number(tempRaw);
     if (temperature !== null && (!Number.isFinite(temperature) || temperature < -50 || temperature > 60))
       return toast("Temperatur muss zwischen -50 und 60 °C liegen.", "error");
+    const distanceRaw = String(form.distance_m ?? "").replace(",", ".").trim();
+    const distance = distanceRaw === "" ? null : Number(distanceRaw);
+    if (distance !== null && (!Number.isFinite(distance) || distance < 0 || distance > 2000))
+      return toast("Entfernung muss zwischen 0 und 2000 m liegen.", "error");
     const marker = markers.find((m) => m.id === form.marker_id) || null;
     const place = form.place.trim();
     if (!place && !marker) return toast("Bitte Einrichtung wählen oder einen Ort angeben.", "error");
@@ -872,6 +942,7 @@ export function DiaryFormModal({ open, onClose, initial, onSubmit }) {
       weather: form.weather.trim(),
       temperature_c: temperature === null ? null : Number(temperature.toFixed(1)),
       wind: form.wind.trim(),
+      distance_m: distance === null ? null : Math.round(distance),
       observation: form.observation.trim(),
       harvest: form.harvest.trim(),
       notes: form.notes.trim(),
@@ -987,7 +1058,7 @@ export function DiaryFormModal({ open, onClose, initial, onSubmit }) {
             value={form.wind}
             onChange={updateField(setForm, "wind")}
             maxLength={60}
-            placeholder="z. B. NW 3, leicht"
+            placeholder="z. B. NW 14 km/h"
           />
         </Field>
         <div className="diary-weather-row">
@@ -995,6 +1066,16 @@ export function DiaryFormModal({ open, onClose, initial, onSubmit }) {
             🌤️ Aktuelles Revierwetter übernehmen
           </button>
         </div>
+        <Field label="Entfernung in m (optional)">
+          <input
+            type="text"
+            inputMode="decimal"
+            value={form.distance_m}
+            onChange={updateField(setForm, "distance_m")}
+            placeholder="z. B. 120 – auf der Karte messen und übernehmen"
+          />
+        </Field>
+        <LastMeasureButton onUse={(meters) => setForm((prev) => ({ ...prev, distance_m: String(meters) }))} />
         <Field label="Anblick / Beobachtungen">
           <textarea
             rows={3}

@@ -1,4 +1,4 @@
-export const APP_VERSION = "1.1.0";
+export const APP_VERSION = "1.2.0";
 
 export const MARKER_TYPES = {
   kanzel: { label: "Kanzel", emoji: "🏕️", color: "#2f6b4b" },
@@ -229,6 +229,110 @@ export function windDirection(deg) {
   return dirs[Math.round((Number(deg) % 360) / 22.5) % 16];
 }
 
+export function compassLabel(deg) {
+  return windDirection(deg);
+}
+
+// Meteorologische Windrichtung = Richtung, AUS der der Wind kommt.
+// Der Pfeil zeigt, wohin der Wind weht (deg + 180°).
+export function windArrowRotation(deg) {
+  if (deg === null || deg === undefined || Number.isNaN(Number(deg))) return 0;
+  return (Number(deg) + 180) % 360;
+}
+
+export function formatTemperature(value) {
+  const n = Number(value);
+  if (!Number.isFinite(n)) return "—";
+  return `${Math.round(n)} °C`;
+}
+
+export function formatWind(speed, deg) {
+  const parts = [];
+  const s = Number(speed);
+  if (Number.isFinite(s)) parts.push(`${Math.round(s)} km/h`);
+  const dir = windDirection(deg);
+  if (dir) parts.push(`aus ${dir}`);
+  return parts.join(" ");
+}
+
+export function formatDistance(meters) {
+  const n = Number(meters);
+  if (!Number.isFinite(n) || n < 0) return "—";
+  if (n < 1000) return `${Math.round(n)} m`;
+  return `${(n / 1000).toFixed(2).replace(".", ",")} km`;
+}
+
+export function haversineMeters(lat1, lng1, lat2, lng2) {
+  const toRad = (v) => (Number(v) * Math.PI) / 180;
+  const R = 6371000;
+  const dLat = toRad(lat2) - toRad(lat1);
+  const dLng = toRad(lng2) - toRad(lng1);
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+export function bearingDegrees(lat1, lng1, lat2, lng2) {
+  const toRad = (v) => (Number(v) * Math.PI) / 180;
+  const toDeg = (v) => (v * 180) / Math.PI;
+  const phi1 = toRad(lat1);
+  const phi2 = toRad(lat2);
+  const dLambda = toRad(lng2 - lng1);
+  const y = Math.sin(dLambda) * Math.cos(phi2);
+  const x = Math.cos(phi1) * Math.sin(phi2) - Math.sin(phi1) * Math.cos(phi2) * Math.cos(dLambda);
+  return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
+export function saveLastMeasurement(meters) {
+  try {
+    localStorage.setItem(
+      "rc_last_measurement",
+      JSON.stringify({ meters: Math.round(Number(meters) || 0), at: new Date().toISOString() })
+    );
+  } catch {
+    /* localStorage optional */
+  }
+}
+
+export function getLastMeasurement() {
+  try {
+    const raw = localStorage.getItem("rc_last_measurement");
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || !Number.isFinite(Number(parsed.meters)) || Number(parsed.meters) <= 0) return null;
+    return { meters: Number(parsed.meters), at: parsed.at || null };
+  } catch {
+    return null;
+  }
+}
+
+export function weatherSnapshot(weather) {
+  if (!weather) return {};
+  const out = {};
+  if (Number.isFinite(Number(weather.temp))) out.weather_temp = Math.round(Number(weather.temp));
+  if (Number.isFinite(Number(weather.wind))) out.weather_wind_kmh = Math.round(Number(weather.wind));
+  if (Number.isFinite(Number(weather.wind_dir))) {
+    out.weather_wind_dir = Math.round(Number(weather.wind_dir));
+    out.weather_wind_label = windDirection(weather.wind_dir);
+  }
+  if (Number.isFinite(Number(weather.code))) out.weather_code = Number(weather.code);
+  return out;
+}
+
+export function entryWeatherText(data) {
+  if (!data) return "";
+  const parts = [];
+  if (data.weather_temp !== undefined && data.weather_temp !== null && data.weather_temp !== "") {
+    parts.push(formatTemperature(data.weather_temp));
+  }
+  if (data.weather_wind_kmh !== undefined && data.weather_wind_kmh !== null) {
+    const dir = data.weather_wind_label || windDirection(data.weather_wind_dir);
+    parts.push(dir ? `${dir} ${Math.round(Number(data.weather_wind_kmh))} km/h` : `${Math.round(Number(data.weather_wind_kmh))} km/h`);
+  }
+  return parts.join(" · ");
+}
+
 export function csvEscape(value) {
   const text = value === null || value === undefined ? "" : String(value);
   return `"${text.replace(/"/g, '""')}"`;
@@ -284,6 +388,7 @@ export function diaryToCsv(items) {
     "Wetter",
     "Temperatur (C)",
     "Wind",
+    "Entfernung (m)",
     "Anblick / Beobachtung",
     "Abschuss / Strecke",
     "Notizen",
@@ -311,6 +416,7 @@ export function diaryToCsv(items) {
         d.weather || "",
         d.temperature_c ?? "",
         d.wind || "",
+        d.distance_m ?? "",
         d.observation || "",
         d.harvest || "",
         d.notes || "",
