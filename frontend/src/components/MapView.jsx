@@ -39,12 +39,13 @@ function readLayerPrefs() {
         markers: parsed.markers !== false,
         sightings: Boolean(parsed.sightings),
         kills: Boolean(parsed.kills),
+        tracks: parsed.tracks !== false,
       };
     }
   } catch {
     /* ignore */
   }
-  return { markers: true, sightings: false, kills: false };
+  return { markers: true, sightings: false, kills: false, tracks: true };
 }
 
 export default function MapView() {
@@ -61,6 +62,7 @@ export default function MapView() {
   const [layers, setLayers] = useState(readLayerPrefs);
   const [drawing, setDrawing] = useState({ active: false, points: [] });
   const [measure, setMeasure] = useState({ active: false, points: [] });
+  const [recording, setRecording] = useState({ active: false, startedAt: null, points: [] });
   const [viewBounds, setViewBounds] = useState(null);
   const [stats, setStats] = useState({ count: 0, bytes: 0 });
   const [minZoom, setMinZoom] = useState(12);
@@ -73,6 +75,7 @@ export default function MapView() {
   const boundaryLayerRef = useRef(null);
   const drawLayerRef = useRef(null);
   const measureLayerRef = useRef(null);
+  const tracksLayerRef = useRef(null);
   const markersLayerRef = useRef(null);
   const sightingsLayerRef = useRef(null);
   const killsLayerRef = useRef(null);
@@ -82,12 +85,15 @@ export default function MapView() {
   const addModeRef = useRef(addMode);
   const drawingRef = useRef(drawing);
   const measureRef = useRef(measure);
+  const recordingRef = useRef(recording);
+  const recordWatchRef = useRef(null);
   const cancelDownloadRef = useRef(false);
 
   revierRef.current = revier;
   addModeRef.current = addMode;
   drawingRef.current = drawing;
   measureRef.current = measure;
+  recordingRef.current = recording;
 
   clickRef.current = (latlng) => {
     const rounded = {
@@ -139,6 +145,7 @@ export default function MapView() {
     killsLayerRef.current = L.layerGroup().addTo(map);
     drawLayerRef.current = L.layerGroup().addTo(map);
     measureLayerRef.current = L.layerGroup().addTo(map);
+    tracksLayerRef.current = L.layerGroup().addTo(map);
     mapRef.current = map;
     setViewBounds(map.getBounds());
     setMapReady(true);
@@ -157,11 +164,21 @@ export default function MapView() {
       boundaryLayerRef.current = null;
       drawLayerRef.current = null;
       measureLayerRef.current = null;
+      tracksLayerRef.current = null;
       markersLayerRef.current = null;
       sightingsLayerRef.current = null;
       killsLayerRef.current = null;
       locateLayerRef.current = null;
       setMapReady(false);
+    };
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (recordWatchRef.current != null && navigator.geolocation) {
+        navigator.geolocation.clearWatch(recordWatchRef.current);
+        recordWatchRef.current = null;
+      }
     };
   }, []);
 
@@ -201,6 +218,18 @@ export default function MapView() {
     () => visibleItems.filter((item) => item.kind === "kill"),
     [visibleItems]
   );
+  const tracks = useMemo(
+    () => visibleItems.filter((item) => item.kind === "track"),
+    [visibleItems]
+  );
+  const recordInfo = useMemo(() => {
+    const pts = recording.points || [];
+    let total = 0;
+    for (let i = 1; i < pts.length; i += 1) {
+      total += haversineMeters(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
+    }
+    return { total };
+  }, [recording.points]);
   const selectedItem = selectedId ? visibleItems.find((item) => item.id === selectedId) : null;
 
   // Reviergrenze.
@@ -290,6 +319,45 @@ export default function MapView() {
       }).addTo(group);
     });
   }, [measure.points, mapReady]);
+
+  // Pirsch-Tracks + laufende Aufzeichnung zeichnen.
+  useEffect(() => {
+    const group = tracksLayerRef.current;
+    if (!group) return;
+    group.clearLayers();
+    if (layers.tracks) {
+      tracks.forEach((item) => {
+        const pts = (item.data?.points || [])
+          .filter((pt) => Array.isArray(pt) && pt.length >= 2)
+          .map(([lat, lng]) => [lat, lng]);
+        if (pts.length < 2) return;
+        const line = L.polyline(pts, { color: "#7b5b3a", weight: 3.5, opacity: 0.85 }).addTo(group);
+        line.on("click", () => {
+          setSelectedId(item.id);
+          setFabOpen(false);
+        });
+        L.circleMarker(pts[0], { radius: 5, color: "#7b5b3a", weight: 2, fillColor: "#d3923b", fillOpacity: 1 })
+          .addTo(group);
+        L.circleMarker(pts[pts.length - 1], { radius: 5, color: "#7b5b3a", weight: 2, fillColor: "#ffffff", fillOpacity: 1 })
+          .addTo(group);
+      });
+    }
+    const live = (recording.points || [])
+      .filter((pt) => Array.isArray(pt) && pt.length >= 2)
+      .map(([lat, lng]) => [lat, lng]);
+    if (live.length >= 2) {
+      L.polyline(live, { color: "#d3923b", weight: 4, opacity: 0.95, dashArray: "7 6" }).addTo(group);
+    }
+    if (live.length >= 1) {
+      L.circleMarker(live[live.length - 1], {
+        radius: 6,
+        color: "#d3923b",
+        weight: 2,
+        fillColor: "#173d2b",
+        fillOpacity: 1,
+      }).addTo(group);
+    }
+  }, [tracks, layers.tracks, recording.points, mapReady]);
 
   // Marker / Sichtungen / Strecke zeichnen.
   useEffect(() => {
@@ -571,6 +639,34 @@ export default function MapView() {
         </>
       );
     }
+    if (item.kind === "track") {
+      const pts = data.points || [];
+      return (
+        <>
+          <div className="map-detail-head">
+            <span className="detail-emoji" style={{ background: "#7b5b3a" }}>
+              🥾
+            </span>
+            <div>
+              <h3>{data.name || "Pirsch-Track"}</h3>
+              <p>Pirsch-Track · {formatDistance(data.distance_m || 0)}</p>
+            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Detailansicht schließen"
+              onClick={() => setSelectedId(null)}
+            >
+              ✕
+            </button>
+          </div>
+          <p className="map-detail-time">{formatDateTime(data.started_at)}</p>
+          <p className="map-detail-coords">
+            {pts.length} Punkte{data.duration_min ? ` · ${data.duration_min} Min.` : ""}
+          </p>
+        </>
+      );
+    }
     const sp = getSpecies(data.species);
     const when = item.kind === "kill" ? data.hunted_at : data.observed_at;
     return (
@@ -601,6 +697,101 @@ export default function MapView() {
         </p>
       </>
     );
+  };
+
+  const updateRecording = (next) => {
+    recordingRef.current = next;
+    setRecording(next);
+  };
+
+  const cancelTrackRecording = () => {
+    if (recordWatchRef.current != null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(recordWatchRef.current);
+      recordWatchRef.current = null;
+    }
+    updateRecording({ active: false, startedAt: null, points: [] });
+  };
+
+  const stopTrackRecording = () => {
+    const current = recordingRef.current;
+    if (recordWatchRef.current != null && navigator.geolocation) {
+      navigator.geolocation.clearWatch(recordWatchRef.current);
+      recordWatchRef.current = null;
+    }
+    if (!current.active) return;
+    const pts = current.points || [];
+    if (pts.length < 2) {
+      updateRecording({ active: false, startedAt: null, points: [] });
+      toast("Track zu kurz – mindestens zwei GPS-Punkte nötig.", "info");
+      return;
+    }
+    let total = 0;
+    for (let i = 1; i < pts.length; i += 1) {
+      total += haversineMeters(pts[i - 1][0], pts[i - 1][1], pts[i][0], pts[i][1]);
+    }
+    const endedAt = new Date().toISOString();
+    const startedAt = current.startedAt || endedAt;
+    const durationMin = Math.max(1, Math.round((new Date(endedAt).getTime() - new Date(startedAt).getTime()) / 60000));
+    const saved = upsertItem("track", {
+      name: `Pirsch ${new Date(startedAt).toLocaleString("de-DE", {
+        day: "2-digit",
+        month: "2-digit",
+        hour: "2-digit",
+        minute: "2-digit",
+      })}`,
+      started_at: startedAt,
+      ended_at: endedAt,
+      points: pts.map(([lat, lng]) => [lat, lng]),
+      distance_m: Math.round(total),
+      duration_min: durationMin,
+    });
+    updateRecording({ active: false, startedAt: null, points: [] });
+    if (saved) toast(`Pirsch-Track gespeichert (${formatDistance(total)}).`, "success");
+  };
+
+  const startTrackRecording = () => {
+    if (!canWrite) {
+      toast("Gast-Konten dürfen nur lesen.", "error");
+      return;
+    }
+    if (recordingRef.current.active) {
+      stopTrackRecording();
+      return;
+    }
+    if (!navigator.geolocation) {
+      toast("GPS wird von diesem Browser nicht unterstützt.", "error");
+      return;
+    }
+    if (!window.isSecureContext) {
+      toast("GPS-Aufzeichnung braucht HTTPS (z. B. https://…:8443) oder localhost.", "error");
+      return;
+    }
+    setPanelOpen(false);
+    setFabOpen(false);
+    setMeasure({ active: false, points: [] });
+    const startedAt = new Date().toISOString();
+    updateRecording({ active: true, startedAt, points: [] });
+    recordWatchRef.current = navigator.geolocation.watchPosition(
+      (position) => {
+        const cur = recordingRef.current;
+        if (!cur.active) return;
+        const point = [
+          Number(position.coords.latitude.toFixed(6)),
+          Number(position.coords.longitude.toFixed(6)),
+          new Date().toISOString(),
+        ];
+        const last = cur.points[cur.points.length - 1];
+        if (last && haversineMeters(last[0], last[1], point[0], point[1]) < 3) return;
+        updateRecording({ ...cur, points: [...cur.points, point] });
+      },
+      (err) => {
+        if (err?.code === 1) {
+          toast("GPS-Zugriff verweigert – bitte Standortfreigabe erlauben.", "error");
+        }
+      },
+      { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }
+    );
+    toast("Pirsch-Track gestartet – GPS zeichnet deine Route offline auf.", "success");
   };
 
   const startMeasure = () => {
@@ -703,6 +894,24 @@ export default function MapView() {
         </div>
       ) : null}
 
+      {recording.active ? (
+        <div className="map-banner map-banner--record" role="status">
+          <span>
+            🥾 Pirsch-Track läuft – {recording.points.length} GPS-Punkt
+            {recording.points.length === 1 ? "" : "e"}
+            {recording.points.length >= 2 ? ` · ${formatDistance(recordInfo.total)}` : ""}
+          </span>
+          <div className="map-banner-actions">
+            <button type="button" className="btn btn-small btn-accent" onClick={stopTrackRecording}>
+              Aufzeichnung beenden &amp; speichern
+            </button>
+            <button type="button" className="btn btn-small btn-ghost-light" onClick={cancelTrackRecording}>
+              Verwerfen
+            </button>
+          </div>
+        </div>
+      ) : null}
+
       {measure.active ? (
         <div className="map-banner map-banner--measure" role="status">
           <span>
@@ -760,7 +969,7 @@ export default function MapView() {
       <div className="map-shell">
         <div
           ref={mapElRef}
-          className={`map-canvas${drawing.active || addMode || measure.active ? " is-placing" : ""}`}
+          className={`map-canvas${drawing.active || addMode || measure.active || recording.active ? " is-placing" : ""}`}
           aria-label="Revierkarte"
         />
 
@@ -785,6 +994,15 @@ export default function MapView() {
             onClick={startMeasure}
           >
             📏
+          </button>
+          <button
+            type="button"
+            className={`map-tool-btn${recording.active ? " is-active" : ""}`}
+            aria-label="Pirsch-Track per GPS aufzeichnen"
+            title="Pirsch-Track aufzeichnen"
+            onClick={startTrackRecording}
+          >
+            🥾
           </button>
           <button
             type="button"
@@ -866,6 +1084,7 @@ export default function MapView() {
               <div className="check-list">
                 {[
                   ["markers", "Einrichtungen"],
+                  ["tracks", "Pirsch-Tracks"],
                   ["sightings", "Beobachtungen"],
                   ["kills", "Strecke"],
                 ].map(([key, label]) => (
@@ -1029,13 +1248,15 @@ export default function MapView() {
             {renderDetail(selectedItem)}
             {canWrite ? (
               <div className="map-detail-actions">
-                <button
-                  type="button"
-                  className="btn btn-small btn-secondary"
-                  onClick={() => setEditItem(selectedItem)}
-                >
-                  Bearbeiten
-                </button>
+                {selectedItem.kind !== "track" ? (
+                  <button
+                    type="button"
+                    className="btn btn-small btn-secondary"
+                    onClick={() => setEditItem(selectedItem)}
+                  >
+                    Bearbeiten
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   className="btn btn-small btn-danger-ghost"

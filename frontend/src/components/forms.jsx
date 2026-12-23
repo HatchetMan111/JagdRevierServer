@@ -22,6 +22,7 @@ import {
   windDirection,
 } from "../constants";
 import { useApp } from "../store";
+import { PhotoInput } from "./Photos";
 import { Field, Modal } from "./ui";
 
 function useInitialForm(open, build) {
@@ -190,6 +191,7 @@ export function SightingFormModal({ open, onClose, initial, coords, onSubmit }) 
       ? toLocalInput(new Date(initial.data.observed_at))
       : toLocalInput(new Date()),
     distance_m: initial?.data?.distance_m ?? "",
+    photos: Array.isArray(initial?.data?.photos) ? initial.data.photos : [],
     note: initial?.data?.note || "",
     ...coordDefaults(revier, coords || initial?.data),
   }));
@@ -218,6 +220,7 @@ export function SightingFormModal({ open, onClose, initial, coords, onSubmit }) 
       observed_at: observed,
       distance_m: distance === null ? null : Math.round(distance),
       ...pickWeatherFields(initial, weather),
+      photos: form.photos,
       note: form.note.trim(),
       lat: Number(lat.toFixed(6)),
       lng: Number(lng.toFixed(6)),
@@ -301,6 +304,10 @@ export function SightingFormModal({ open, onClose, initial, coords, onSubmit }) 
         </Field>
         <LastMeasureButton onUse={(meters) => setForm((prev) => ({ ...prev, distance_m: String(meters) }))} />
         <CurrentWeatherNote weather={weather} />
+        <PhotoInput
+          photos={form.photos}
+          onChange={(photos) => setForm((prev) => ({ ...prev, photos }))}
+        />
         <Field label="Notiz (optional)">
           <textarea
             rows={3}
@@ -332,6 +339,8 @@ export function KillFormModal({ open, onClose, initial, coords, onSubmit }) {
     weapon_id: initial?.data?.weapon_id || "",
     hunter: initial?.data?.hunter || user?.display_name || "",
     distance_m: initial?.data?.distance_m ?? "",
+    area: initial?.data?.area || "",
+    photos: Array.isArray(initial?.data?.photos) ? initial.data.photos : [],
     hunted_at: initial?.data?.hunted_at
       ? toLocalInput(new Date(initial.data.hunted_at))
       : toLocalInput(new Date()),
@@ -368,8 +377,10 @@ export function KillFormModal({ open, onClose, initial, coords, onSubmit }) {
       weapon_name: weapon?.data?.name || "",
       caliber: weapon?.data?.caliber || "",
       hunter: form.hunter.trim(),
+      area: form.area.trim(),
       distance_m: distance === null ? null : Math.round(distance),
       ...pickWeatherFields(initial, weather),
+      photos: form.photos,
       hunted_at: hunted,
       note: form.note.trim(),
       lat: Number(lat.toFixed(6)),
@@ -454,6 +465,15 @@ export function KillFormModal({ open, onClose, initial, coords, onSubmit }) {
             Flinten und Kaliber pflegen.
           </p>
         ) : null}
+        <Field label="Revierteil / Ort (optional)">
+          <input
+            type="text"
+            value={form.area}
+            onChange={updateField(setForm, "area")}
+            placeholder="z. B. Alte Eiche, Waldwiese, Buchenhang"
+            maxLength={80}
+          />
+        </Field>
         <div className="form-row-2">
           <Field label="Schütze (optional)">
             <input
@@ -476,6 +496,10 @@ export function KillFormModal({ open, onClose, initial, coords, onSubmit }) {
         </div>
         <LastMeasureButton onUse={(meters) => setForm((prev) => ({ ...prev, distance_m: String(meters) }))} />
         <CurrentWeatherNote weather={weather} />
+        <PhotoInput
+          photos={form.photos}
+          onChange={(photos) => setForm((prev) => ({ ...prev, photos }))}
+        />
         <Field label="Datum & Uhrzeit">
           <input
             type="datetime-local"
@@ -893,6 +917,7 @@ export function DiaryFormModal({ open, onClose, initial, onSubmit }) {
     temperature_c: initial?.data?.temperature_c ?? currentTemp,
     wind: initial?.data?.wind || currentWind || "",
     distance_m: initial?.data?.distance_m ?? "",
+    photos: Array.isArray(initial?.data?.photos) ? initial.data.photos : [],
     observation: initial?.data?.observation || "",
     harvest: initial?.data?.harvest || "",
     notes: initial?.data?.notes || "",
@@ -943,6 +968,7 @@ export function DiaryFormModal({ open, onClose, initial, onSubmit }) {
       temperature_c: temperature === null ? null : Number(temperature.toFixed(1)),
       wind: form.wind.trim(),
       distance_m: distance === null ? null : Math.round(distance),
+      photos: form.photos,
       observation: form.observation.trim(),
       harvest: form.harvest.trim(),
       notes: form.notes.trim(),
@@ -1076,6 +1102,10 @@ export function DiaryFormModal({ open, onClose, initial, onSubmit }) {
           />
         </Field>
         <LastMeasureButton onUse={(meters) => setForm((prev) => ({ ...prev, distance_m: String(meters) }))} />
+        <PhotoInput
+          photos={form.photos}
+          onChange={(photos) => setForm((prev) => ({ ...prev, photos }))}
+        />
         <Field label="Anblick / Beobachtungen">
           <textarea
             rows={3}
@@ -1103,6 +1133,190 @@ export function DiaryFormModal({ open, onClose, initial, onSubmit }) {
             maxLength={1200}
           />
         </Field>
+      </form>
+    </Modal>
+  );
+}
+
+export const DAMAGE_TYPES = [
+  { key: "wildschaden", label: "Wildschaden (Feld/Wiese)" },
+  { key: "fallwild", label: "Fallwild" },
+  { key: "zaunschaden", label: "Zaun- / Verbissschaden" },
+  { key: "ernteschaden", label: "Ernteschaden" },
+  { key: "sonstiges", label: "Sonstiges" },
+];
+
+export const DAMAGE_STATUS = [
+  { key: "offen", label: "Offen" },
+  { key: "in_bearbeitung", label: "In Bearbeitung" },
+  { key: "erledigt", label: "Erledigt" },
+];
+
+export function DamageFormModal({ open, onClose, initial, onSubmit }) {
+  const { revier, user, toast } = useApp();
+  const [form, setForm] = useInitialForm(open, () => ({
+    title: initial?.data?.title || "",
+    damage_type: initial?.data?.damage_type || "wildschaden",
+    species: initial?.data?.species || "",
+    detected_at: initial?.data?.detected_at
+      ? toLocalInput(new Date(initial.data.detected_at))
+      : toLocalInput(new Date()),
+    status: initial?.data?.status || "offen",
+    reporter: initial?.data?.reporter || user?.display_name || "",
+    place: initial?.data?.place || "",
+    description: initial?.data?.description || "",
+    photos: Array.isArray(initial?.data?.photos) ? initial.data.photos : [],
+    ...coordDefaults(revier, initial?.data),
+  }));
+
+  const submit = (event) => {
+    event.preventDefault();
+    const title = form.title.trim();
+    const detected = fromLocalInput(form.detected_at);
+    const lat = parseCoord(form.lat);
+    const lng = parseCoord(form.lng);
+    if (!title) return toast("Bitte einen Titel / eine Bezeichnung angeben.", "error");
+    if (!detected) return toast("Bitte Datum und Uhrzeit angeben.", "error");
+    if (!form.place.trim()) return toast("Bitte einen Ort / Revierteil angeben.", "error");
+    if (!Number.isFinite(lat) || lat < -90 || lat > 90)
+      return toast("Breitengrad muss zwischen -90 und 90 liegen.", "error");
+    if (!Number.isFinite(lng) || lng < -180 || lng > 180)
+      return toast("Längengrad muss zwischen -180 und 180 liegen.", "error");
+    onSubmit({
+      title,
+      damage_type: form.damage_type,
+      species: form.species,
+      detected_at: detected,
+      status: form.status,
+      reporter: form.reporter.trim(),
+      place: form.place.trim(),
+      description: form.description.trim(),
+      photos: form.photos,
+      lat: Number(lat.toFixed(6)),
+      lng: Number(lng.toFixed(6)),
+    });
+    onClose();
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={initial ? "Meldung bearbeiten" : "Neue Wildschaden-Meldung"}
+      subtitle="Schaden oder Fallwild mit Foto, Ort und Status dokumentieren"
+      footer={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Abbrechen
+          </button>
+          <button type="submit" form="damage-form" className="btn btn-primary">
+            Speichern
+          </button>
+        </>
+      }
+    >
+      <form id="damage-form" className="form-grid" onSubmit={submit}>
+        <Field label="Titel / Bezeichnung">
+          <input
+            type="text"
+            value={form.title}
+            onChange={updateField(setForm, "title")}
+            placeholder="z. B. Wildschaden Maisfeld am Waldrand"
+            maxLength={120}
+            required
+          />
+        </Field>
+        <div className="form-row-2">
+          <Field label="Art">
+            <select value={form.damage_type} onChange={updateField(setForm, "damage_type")}>
+              {DAMAGE_TYPES.map((type) => (
+                <option key={type.key} value={type.key}>
+                  {type.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Status">
+            <select value={form.status} onChange={updateField(setForm, "status")}>
+              {DAMAGE_STATUS.map((status) => (
+                <option key={status.key} value={status.key}>
+                  {status.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <div className="form-row-2">
+          <Field label="Wildart (optional)">
+            <select value={form.species} onChange={updateField(setForm, "species")}>
+              <option value="">— keine Angabe —</option>
+              {Object.entries(SPECIES).map(([key, def]) => (
+                <option key={key} value={key}>
+                  {def.emoji} {def.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Datum & Uhrzeit">
+            <input
+              type="datetime-local"
+              value={form.detected_at}
+              onChange={updateField(setForm, "detected_at")}
+              required
+            />
+          </Field>
+        </div>
+        <div className="form-row-2">
+          <Field label="Ort / Flur / Revierteil">
+            <input
+              type="text"
+              value={form.place}
+              onChange={updateField(setForm, "place")}
+              placeholder="z. B. Feldrand Buchenhang"
+              maxLength={120}
+              required
+            />
+          </Field>
+          <Field label="Gemeldet von">
+            <input
+              type="text"
+              value={form.reporter}
+              onChange={updateField(setForm, "reporter")}
+              maxLength={80}
+            />
+          </Field>
+        </div>
+        <div className="form-row-2">
+          <Field label="Breitengrad">
+            <input
+              type="text"
+              inputMode="decimal"
+              value={form.lat}
+              onChange={updateField(setForm, "lat")}
+            />
+          </Field>
+          <Field label="Längengrad">
+            <input
+              type="text"
+              inputMode="decimal"
+              value={form.lng}
+              onChange={updateField(setForm, "lng")}
+            />
+          </Field>
+        </div>
+        <Field label="Beschreibung (optional)">
+          <textarea
+            rows={3}
+            value={form.description}
+            onChange={updateField(setForm, "description")}
+            placeholder="Umfang, betroffene Fläche, Schadensbild, Zeugen …"
+            maxLength={1500}
+          />
+        </Field>
+        <PhotoInput
+          photos={form.photos}
+          onChange={(photos) => setForm((prev) => ({ ...prev, photos }))}
+        />
       </form>
     </Modal>
   );

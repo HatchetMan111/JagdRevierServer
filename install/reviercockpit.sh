@@ -28,7 +28,7 @@
 set -Eeuo pipefail
 
 # ── Defaults / Metadaten ────────────────────────────────────────────────────
-INSTALLER_VERSION="1.2.0"
+INSTALLER_VERSION="1.3.0"
 APP_NAME="RevierCockpit"
 APP_SLUG="reviercockpit"
 SERVICE_NAME="reviercockpit"
@@ -1340,7 +1340,7 @@ do_status() {
   fi
 
   local data_info=""
-  data_info=$(pct exec "$ct_id" -- sh -c 'du -sh /var/lib/reviercockpit 2>/dev/null | awk "{print \$1}"' 2>/dev/null | tr -d '[:space:]' || true)
+  data_info=$(pct exec "$ct_id" -- sh -c 'du -sh /var/lib/reviercockpit 2>/dev/null | cut -f1' 2>/dev/null | tr -d '[:space:]' || true)
   if [[ -n "$data_info" ]]; then
     info "Daten:      ${DATA_DIR} (${data_info})"
   fi

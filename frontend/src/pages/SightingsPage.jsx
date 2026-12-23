@@ -1,6 +1,8 @@
 import React, { useMemo, useState } from "react";
 
+import { CommentsButton } from "../components/Comments";
 import { SightingFormModal } from "../components/forms";
+import { PhotoGallery } from "../components/Photos";
 import { ConfirmDialog, EmptyState, PageHeader } from "../components/ui";
 import { entryWeatherText, formatDateTime, formatDistance, getSpecies } from "../constants";
 import { useApp } from "../store";
@@ -109,28 +111,32 @@ export default function SightingsPage() {
                     </p>
                   ) : null}
                   {data.note ? <p className="event-note">{data.note}</p> : null}
+                  <PhotoGallery photos={data.photos || []} />
                   <p className="event-coords">
                     {Number(data.lat).toFixed(5)}° N, {Number(data.lng).toFixed(5)}° O
                   </p>
                 </div>
-                {canWrite ? (
-                  <div className="event-actions">
-                    <button
-                      type="button"
-                      className="btn btn-small btn-secondary"
-                      onClick={() => setModal({ mode: "edit", item })}
-                    >
-                      Bearbeiten
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-small btn-danger-ghost"
-                      onClick={() => setDeleteTarget(item)}
-                    >
-                      Löschen
-                    </button>
-                  </div>
-                ) : null}
+                <div className="event-actions">
+                  <CommentsButton target={item} />
+                  {canWrite ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-small btn-secondary"
+                        onClick={() => setModal({ mode: "edit", item })}
+                      >
+                        Bearbeiten
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-small btn-danger-ghost"
+                        onClick={() => setDeleteTarget(item)}
+                      >
+                        Löschen
+                      </button>
+                    </>
+                  ) : null}
+                </div>
               </article>
             );
           })}

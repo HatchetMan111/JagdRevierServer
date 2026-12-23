@@ -38,10 +38,38 @@ offline.
 - **Jagdtagebuch**: Chronologische Einträge nach Monat gruppiert mit Jagdart (Ansitz,
   Pirsch, Drückjagd, Gesellschaftsjagd, Revierarbeit), Zeitraum, Einrichtung/Ort, Jäger,
   Wetter/Temperatur/Wind (aktuelles Revierwetter per Klick übernehmen), Anblick,
-  Abschuss/Strecke und Notizen. Suche, Statistik, CSV-Export und Druckansicht.
+  Abschuss/Strecke, Entfernung, Fotos und Notizen. Suche, Statistik, CSV-Export,
+  Druckansicht und schön formatierter **PDF-Export**.
 - **Waffen & Abschüsse**: Waffenverwaltung (Art, Kaliber, Optik, Seriennummer, Notizen,
-  Abschusszähler). Beim Streckeneintrag werden Waffe, Kaliber, Schütze und Entfernung
-  erfasst; die CSV-Streckenliste exportiert alles mit.
+  Abschusszähler). Beim Streckeneintrag werden Waffe, Kaliber, Schütze, Revierteil und
+  Entfernung erfasst, dazu Wetter-Schnappschuss und Fotos; CSV- und **PDF-Streckenliste**
+  (Querformat A4 mit allen Spalten) exportieren alles mit.
+- **Foto-Anhänge**: Bis zu 3 Fotos pro Sichtung, Abschuss, Tagebucheintrag und
+  Wildschaden-Meldung. Die Bilder werden im Browser automatisch verkleinert (JPEG, max.
+  1024 px, progressiv bis unter ~420 KB), in IndexedDB gespeichert, offline angezeigt und
+  über den normalen Sync mit allen Geräten geteilt (Lightbox-Galerie).
+- **Jahresabschussplan & Statistiken**: Eigene Statistik-Seite mit Jagdjahr (April–März),
+  Soll/Ist pro Wildart inklusive editierbarem Abschussplan, Filtern nach Jagdjahr, Waffe
+  und Revierteil, monatlichem Balkendiagramm sowie Auswertungen nach Waffe, Revierteil,
+  Geschlecht und erfasstem Gewicht.
+- **Ansitz-Erinnerungen & Kalender**: Ansitze als `.ics` exportieren (einzeln oder alle
+  kommenden) mit 30-Minuten-Kalender-Alarm (`VALARM`) für iPhone/Android/Outlook;
+  zusätzlich PWA-Benachrichtigungen 30 Minuten vor Beginn, solange die App/PWA geöffnet
+  ist (HTTPS vorausgesetzt).
+- **GPS-Pirsch-Tracks & Wildwechsel**: 🥾-Werkzeug auf der Karte zeichnet die Pirsch per
+  GPS offline auf (Punkte, Distanz, Dauer), speichert den Track als synchronisierten
+  Eintrag und zeigt alle Tracks ein-/ausblendbar auf der Karte mit Detailansicht. Neuer
+  Einrichtungstyp **Wildwechsel** 🐾.
+- **PDF-Export**: Streckenliste (A4 quer) und Jagdtagebuch (A4 hoch) als professionell
+  formatierte PDFs mit Tabellen, Kopf-/Fußzeile und Seitenzahlen – komplett clientseitig
+  und auch offline verfügbar.
+- **Wildschaden-Modul**: Meldungen zu Wildschaden, Fallwild, Zaunschaden & Co. mit Art,
+  Status (Offen / In Bearbeitung / Erledigt), Wildart, Datum, Ort, Melder, Koordinaten,
+  Beschreibung, Foto und Kommentaren; Statusfilter und Schnell-Erledigt.
+- **Kommentare / Team-Notizen**: An Sichtungen, Abschüssen, Tagebucheinträgen, Ansitzen,
+  Aufgaben und Wildschaden-Meldungen können alle Jäger Kommentare hinterlassen (eigenes
+  synchronisiertes Element, damit Bearbeitungen sich nicht überschreiben); Gast-Konten
+  lesen nur.
 - **Offline-Karten**: Kartenkacheln für einen Ausschnitt und Zoombereich (bis 1.500 Kacheln
   pro Vorgang) in der **IndexedDB** des Browsers speichern – inklusive Fortschritt, Abbruch,
   Cache-Statistik und Leeren. Offline werden bereits geladene Kacheln weiter angezeigt.
@@ -50,16 +78,18 @@ offline.
   Tombstones). Getrennte Browser/Profile pro Gerät sind möglich; alles synchronisiert über
   denselben Server.
 - **Sichtungen, Strecke, Ansitzplanung, Aufgaben**: Filter, Suche, Statistiken,
-  Erlegungs-Export als CSV (Excel-freundlich mit Semikolon + BOM), bevorstehende und
-  vergangene Ansitze mit Überschneidungswarnung, Aufgaben mit Fälligkeit und Schnell-Abhaken.
+  Erlegungs-Export als CSV (Excel-freundlich mit Semikolon + BOM) und PDF, bevorstehende
+  und vergangene Ansitze mit Überschneidungswarnung, Aufgaben mit Fälligkeit und
+  Schnell-Abhaken.
 - **Wetter & Mond**: Wetterdaten von Open-Meteo und lokale Mondberechnung für den
   Kartenmittelpunkt (online; offline wird der letzte Stand angezeigt).
 - **Team**: Admin- und Jäger-Konten, Gast-Leserecht, Benutzerverwaltung in der UI.
 - **Echte Offline-PWA**: Eigener HTTPS-Dienst im Container für Service Worker, App-
   Installation und GPS; der Service Worker cached die komplette App-Shell **inklusive aller
   gehashten JS/CSS-Assets** bereits beim ersten Besuch. App, Tagebuch, Karte, Offline-
-  Kacheln und Outbox funktionieren danach vollständig ohne Netz. Responsive Desktop- und
-  Mobile-Ansicht (Seitenleiste bzw. Bottom-Navigation „Mehr“), bedienbar ab 320 px.
+  Kacheln, Fotos, Kommentare, GPS-Tracks, PDF-Export und Outbox funktionieren danach
+  vollständig ohne Netz. Responsive Desktop- und Mobile-Ansicht (Seitenleiste bzw.
+  Bottom-Navigation „Mehr“), bedienbar ab 320 px.
 
 ## 🚀 Schnellstart (Proxmox VE)
 
@@ -160,9 +190,9 @@ bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com
 - **Offline-Karten**: Auf der Karte → Panel 🗺️ → *Offline-Karten* → Zoombereich wählen
   und *Ausschnitt speichern*. Die Kacheln landen im Browser-Cache (IndexedDB) und sind
   danach auch offline sichtbar. Das ist **pro Browser/Gerät** getrennt.
-- **Offline-Daten**: Tagebucheinträge, Sichtungen, Abschüsse, Waffen, Aufgaben, Ansitze
-  usw. werden lokal in IndexedDB gespeichert und beim nächsten Online-Kontakt automatisch
-  nachsynchronisiert.
+- **Offline-Daten**: Tagebucheinträge, Sichtungen, Abschüsse, Waffen, Aufgaben, Ansitze,
+  Abschusspläne, Wildschäden, Kommentare, Fotos und Pirsch-Tracks werden lokal in
+  IndexedDB gespeichert und beim nächsten Online-Kontakt automatisch nachsynchronisiert.
 - **Tile-Quellen**: OpenStreetMap Standard und OpenTopoMap. Bitte deren Nutzungsregeln
   beachten (kein massenhaftes Scraping); für intensive Offline-Nutzung eigenen Tile-Server
   oder professionellen Anbieter konfigurieren. Karten-Daten © OpenStreetMap-Mitwirkende
@@ -185,10 +215,12 @@ cd frontend && npm ci && npm run build
 python3 harness/ui_check.py --base-url http://127.0.0.1:8801 --out-dir harness/screenshots
 ```
 
-Getestet: 19 pytest-Tests, 248 Assertions im Installer-Harness, 789 Playwright-Checks
-(Layout 320–1920 px inkl. Tagebuch/Waffen/Mehr, Setup-Ortssuche + Umkreis, CRUD, CSV,
-PWA-Manifest/Icons/Service Worker inkl. Asset-Precache, Offline-Reload, Offline-Outbox-Sync).
-Details und Live-Test-Ergebnisse: siehe unten.
+Getestet: 19 pytest-Tests, 248 Assertions im Installer-Harness, 973 Playwright-Checks
+(Layout 320–1920 px inkl. Tagebuch/Waffen/Statistik/Wildschaden/Mehr, Setup-Ortssuche +
+Umkreis, CRUD, CSV/PDF/ICS, Foto-Komprimierung, Kommentare, Jahresabschussplan-Filter,
+GPS-Track-Aufzeichnung, PWA-Manifest/Icons/Service Worker inkl. Asset-Precache,
+Offline-Reload, Offline-PDF und Offline-Outbox-Sync). Details und Live-Test-Ergebnisse:
+siehe unten.
 
 ## 📁 Projektstruktur
 

@@ -162,7 +162,7 @@ def test_item_validation(client):
         "/api/sync",
         json={
             "items": [
-                item_payload("marker-1", note="x" * 40000),
+                item_payload("marker-1", note="x" * 1_600_000),
             ]
         },
     )
@@ -440,6 +440,52 @@ def test_weapon_and_diary_items_sync(client):
     assert diary["data"]["observation"].startswith("Ricke")
     assert diary["data"]["temperature_c"] == 4
 
+    extra = {
+        "items": [
+            item_payload(
+                "plan-1",
+                kind="plan",
+                updated_at="2099-06-01T10:00:00Z",
+                jagdjahr="2026/2027",
+                targets={"rehwild": 20, "schwarzwild": 5},
+            ),
+            item_payload(
+                "damage-1",
+                kind="damage",
+                updated_at="2099-06-01T10:00:00Z",
+                title="Wildschaden Feldrand",
+                status="offen",
+                lat=51.1,
+                lng=10.2,
+                photos=[{"id": "p1", "data": "data:image/jpeg;base64," + "A" * 60000}],
+            ),
+            item_payload(
+                "track-1",
+                kind="track",
+                updated_at="2099-06-01T10:00:00Z",
+                name="Pirsch am Morgen",
+                points=[[51.1, 10.2], [51.101, 10.201]],
+                distance_m=150,
+            ),
+            item_payload(
+                "comment-1",
+                kind="comment",
+                updated_at="2099-06-01T10:00:00Z",
+                target_id="weapon-1",
+                target_kind="weapon",
+                text="Gut eingeschossen.",
+                author="Revierverwalter",
+            ),
+        ]
+    }
+    extra_res = client.post("/api/sync", json=extra)
+    assert extra_res.status_code == 200, extra_res.text
+    kinds = {item["id"]: item["kind"] for item in extra_res.json()["items"]}
+    assert kinds["plan-1"] == "plan"
+    assert kinds["damage-1"] == "damage"
+    assert kinds["track-1"] == "track"
+    assert kinds["comment-1"] == "comment"
+
 
 def test_old_items_schema_migration(tmp_path):
     import json
@@ -485,6 +531,12 @@ def test_old_items_schema_migration(tmp_path):
             "INSERT INTO items (id, kind, data, updated_at, created_by, updated_by, deleted) "
             "VALUES ('d-1', 'diary', '{}', '2099-01-01T00:00:00.000Z', 'u', 'u', 0)"
         )
+        for kind in ("plan", "damage", "track", "comment"):
+            conn.execute(
+                "INSERT INTO items (id, kind, data, updated_at, created_by, updated_by, deleted) "
+                "VALUES (?, ?, '{}', '2099-01-01T00:00:00.000Z', 'u', 'u', 0)",
+                (f"{kind}-x", kind),
+            )
         conn.commit()
     finally:
         conn.close()

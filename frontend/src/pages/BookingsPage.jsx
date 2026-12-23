@@ -1,8 +1,10 @@
 import React, { useMemo, useState } from "react";
 
+import { CommentsButton } from "../components/Comments";
 import { BookingFormModal } from "../components/forms";
 import { ConfirmDialog, EmptyState, PageHeader } from "../components/ui";
-import { MARKER_TYPES, formatDateTime, formatDateOnly, getMarkerType } from "../constants";
+import { bookingsToIcs, downloadText, formatDateTime, formatDateOnly, getMarkerType } from "../constants";
+import { enableReminders, remindersEnabled, setRemindersEnabled } from "../reminders";
 import { useApp } from "../store";
 
 function bookingDate(item) {
@@ -10,9 +12,10 @@ function bookingDate(item) {
 }
 
 export default function BookingsPage() {
-  const { items, upsertItem, deleteItem, user, toast } = useApp();
+  const { items, revier, upsertItem, deleteItem, user, toast } = useApp();
   const [modal, setModal] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [remindersOn, setRemindersOn] = useState(remindersEnabled);
 
   const bookings = useMemo(
     () =>
@@ -26,6 +29,33 @@ export default function BookingsPage() {
   const upcoming = bookings.filter((b) => (b.data?.end_at || "") >= nowIso);
   const past = bookings.filter((b) => (b.data?.end_at || "") < nowIso).reverse();
   const canWrite = user && user.role !== "guest";
+
+  const exportIcs = (list, filename) => {
+    if (!list.length) return;
+    downloadText(filename, bookingsToIcs(list, revier?.name || "Mein Revier"), "text/calendar;charset=utf-8");
+    toast("Kalenderdatei (.ics) exportiert.", "success");
+  };
+
+  const toggleReminders = async () => {
+    if (remindersOn) {
+      setRemindersEnabled(false);
+      setRemindersOn(false);
+      toast("Ansitz-Erinnerungen ausgeschaltet.", "success");
+      return;
+    }
+    const res = await enableReminders();
+    if (res.ok) {
+      setRemindersOn(true);
+      toast("Erinnerungen aktiv: 30 Minuten vor Beginn (App/PWA geöffnet).", "success");
+    } else {
+      toast(res.error || "Erinnerungen konnten nicht aktiviert werden.", "error");
+    }
+  };
+
+  const exportAll = () => {
+    const list = upcoming.length ? upcoming : bookings;
+    exportIcs(list, `ansitze-${new Date().toISOString().slice(0, 10)}.ics`);
+  };
 
   const renderCard = (item, isPast) => {
     const data = item.data || {};
@@ -57,24 +87,34 @@ export default function BookingsPage() {
           </p>
           {data.note ? <p className="event-note">{data.note}</p> : null}
         </div>
-        {canWrite ? (
-          <div className="event-actions">
-            <button
-              type="button"
-              className="btn btn-small btn-secondary"
-              onClick={() => setModal({ mode: "edit", item })}
-            >
-              Bearbeiten
-            </button>
-            <button
-              type="button"
-              className="btn btn-small btn-danger-ghost"
-              onClick={() => setDeleteTarget(item)}
-            >
-              Löschen
-            </button>
-          </div>
-        ) : null}
+        <div className="event-actions">
+          <CommentsButton target={item} />
+          <button
+            type="button"
+            className="btn btn-small btn-secondary"
+            onClick={() => exportIcs([item], `ansitz-${String(data.start_at || item.id).slice(0, 10)}.ics`)}
+          >
+            📅 .ics
+          </button>
+          {canWrite ? (
+            <>
+              <button
+                type="button"
+                className="btn btn-small btn-secondary"
+                onClick={() => setModal({ mode: "edit", item })}
+              >
+                Bearbeiten
+              </button>
+              <button
+                type="button"
+                className="btn btn-small btn-danger-ghost"
+                onClick={() => setDeleteTarget(item)}
+              >
+                Löschen
+              </button>
+            </>
+          ) : null}
+        </div>
       </article>
     );
   };
@@ -86,13 +126,32 @@ export default function BookingsPage() {
         title="Ansitz"
         subtitle="Ansitze planen und Einrichtungen reservieren"
         actions={
-          canWrite ? (
-            <button type="button" className="btn btn-primary" onClick={() => setModal({ mode: "new" })}>
-              ＋ Ansitz planen
+          <div className="action-group">
+            {bookings.length ? (
+              <button type="button" className="btn btn-secondary" onClick={exportAll}>
+                📅 Kalender (.ics)
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className={`btn btn-secondary${remindersOn ? " is-active" : ""}`}
+              onClick={toggleReminders}
+              aria-pressed={remindersOn}
+            >
+              {remindersOn ? "🔔 Erinnerungen an" : "🔕 Erinnerungen"}
             </button>
-          ) : null
+            {canWrite ? (
+              <button type="button" className="btn btn-primary" onClick={() => setModal({ mode: "new" })}>
+                ＋ Ansitz planen
+              </button>
+            ) : null}
+          </div>
         }
       />
+      <p className="settings-hint">
+        🔔 Erinnerungen laufen 30 Minuten vor Beginn, solange die App bzw. PWA geöffnet ist; der
+        .ics-Export enthält zusätzlich einen Kalender-Alarm für dein Gerät.
+      </p>
 
       {!bookings.length ? (
         <EmptyState

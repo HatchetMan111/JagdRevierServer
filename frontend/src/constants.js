@@ -1,4 +1,4 @@
-export const APP_VERSION = "1.2.0";
+export const APP_VERSION = "1.3.0";
 
 export const MARKER_TYPES = {
   kanzel: { label: "Kanzel", emoji: "🏕️", color: "#2f6b4b" },
@@ -7,6 +7,7 @@ export const MARKER_TYPES = {
   falle: { label: "Falle", emoji: "🪤", color: "#8a5a3b" },
   kirrung: { label: "Kirrung", emoji: "🌾", color: "#a07b2b" },
   futterstelle: { label: "Futterstelle", emoji: "🌽", color: "#b58a2b" },
+  wechsel: { label: "Wildwechsel", emoji: "🐾", color: "#7b5b3a" },
   sonstiges: { label: "Sonstiges", emoji: "📍", color: "#64748b" },
 };
 
@@ -425,6 +426,59 @@ export function diaryToCsv(items) {
         .join(";");
     });
   return `\ufeff${[header.map(csvEscape).join(";"), ...rows].join("\r\n")}\r\n`;
+}
+
+function icsDate(value) {
+  const d = new Date(value);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
+}
+
+function icsEscape(value) {
+  return String(value ?? "")
+    .replace(/\\/g, "\\\\")
+    .replace(/;/g, "\\;")
+    .replace(/,/g, "\\,")
+    .replace(/\r?\n/g, "\\n");
+}
+
+export function bookingsToIcs(bookings, revierName = "Mein Revier") {
+  const lines = [
+    "BEGIN:VCALENDAR",
+    "VERSION:2.0",
+    "PRODID:-//RevierCockpit//Jagdplanung//DE",
+    "CALSCALE:GREGORIAN",
+    "METHOD:PUBLISH",
+    `X-WR-CALNAME:${icsEscape(`Ansitze – ${revierName}`)}`,
+  ];
+  for (const item of bookings) {
+    const d = item.data || {};
+    const start = icsDate(d.start_at);
+    const end = icsDate(d.end_at);
+    if (!start || !end) continue;
+    const title = `Ansitz: ${d.marker_name || "Einrichtung"}${d.hunter ? ` (${d.hunter})` : ""}`;
+    const desc = [d.note, `Revier: ${revierName}`, d.hunter ? `Jäger: ${d.hunter}` : ""]
+      .filter(Boolean)
+      .join("\n");
+    lines.push(
+      "BEGIN:VEVENT",
+      `UID:${item.id}@reviercockpit`,
+      `DTSTAMP:${icsDate(new Date().toISOString())}`,
+      `DTSTART:${start}`,
+      `DTEND:${end}`,
+      `SUMMARY:${icsEscape(title)}`,
+      `LOCATION:${icsEscape(revierName)}`,
+      `DESCRIPTION:${icsEscape(desc)}`,
+      "BEGIN:VALARM",
+      "TRIGGER:-PT30M",
+      "ACTION:DISPLAY",
+      "DESCRIPTION:Ansitz beginnt in 30 Minuten",
+      "END:VALARM",
+      "END:VEVENT"
+    );
+  }
+  lines.push("END:VCALENDAR");
+  return `${lines.join("\r\n")}\r\n`;
 }
 
 export function downloadText(filename, content, mime = "text/csv;charset=utf-8") {

@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from "react";
 
+import { CommentsButton } from "../components/Comments";
 import { TaskFormModal } from "../components/forms";
 import { ConfirmDialog, EmptyState, PageHeader } from "../components/ui";
 import { formatDateOnly } from "../constants";
@@ -103,24 +104,27 @@ export default function TasksPage() {
                   {data.assignee ? <p className="event-meta">Zuständig: {data.assignee}</p> : null}
                   {data.note ? <p className="event-note">{data.note}</p> : null}
                 </div>
-                {canWrite ? (
-                  <div className="event-actions">
-                    <button
-                      type="button"
-                      className="btn btn-small btn-secondary"
-                      onClick={() => setModal({ mode: "edit", item })}
-                    >
-                      Bearbeiten
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-small btn-danger-ghost"
-                      onClick={() => setDeleteTarget(item)}
-                    >
-                      Löschen
-                    </button>
-                  </div>
-                ) : null}
+                <div className="event-actions">
+                  <CommentsButton target={item} />
+                  {canWrite ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-small btn-secondary"
+                        onClick={() => setModal({ mode: "edit", item })}
+                      >
+                        Bearbeiten
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-small btn-danger-ghost"
+                        onClick={() => setDeleteTarget(item)}
+                      >
+                        Löschen
+                      </button>
+                    </>
+                  ) : null}
+                </div>
               </article>
             );
           })}

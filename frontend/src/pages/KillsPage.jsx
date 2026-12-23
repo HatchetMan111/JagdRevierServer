@@ -1,12 +1,15 @@
 import React, { useMemo, useState } from "react";
 
+import { CommentsButton } from "../components/Comments";
 import { KillFormModal } from "../components/forms";
+import { PhotoGallery } from "../components/Photos";
 import { ConfirmDialog, EmptyState, PageHeader } from "../components/ui";
 import { downloadText, entryWeatherText, formatDateTime, getSpecies, killsToCsv } from "../constants";
+import { exportKillsPdf } from "../pdf";
 import { useApp } from "../store";
 
 export default function KillsPage() {
-  const { items, upsertItem, deleteItem, user, toast } = useApp();
+  const { items, revier, upsertItem, deleteItem, user, toast } = useApp();
   const [modal, setModal] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [query, setQuery] = useState("");
@@ -59,6 +62,12 @@ export default function KillsPage() {
     toast("Streckenliste als CSV exportiert.", "success");
   };
 
+  const exportPdf = () => {
+    if (!kills.length) return;
+    exportKillsPdf(kills, revier?.name || "Mein Revier");
+    toast("Streckenliste als PDF exportiert.", "success");
+  };
+
   const canWrite = user && user.role !== "guest";
 
   return (
@@ -70,9 +79,14 @@ export default function KillsPage() {
         actions={
           <div className="action-group">
             {kills.length ? (
-              <button type="button" className="btn btn-secondary" onClick={exportCsv}>
-                ⬇ CSV-Export
-              </button>
+              <>
+                <button type="button" className="btn btn-secondary" onClick={exportPdf}>
+                  📄 PDF
+                </button>
+                <button type="button" className="btn btn-secondary" onClick={exportCsv}>
+                  ⬇ CSV-Export
+                </button>
+              </>
             ) : null}
             {canWrite ? (
               <button type="button" className="btn btn-primary" onClick={() => setModal({ mode: "new" })}>
@@ -159,6 +173,7 @@ export default function KillsPage() {
                   <p className="event-meta">
                     {formatDateTime(data.hunted_at)} · {data.sex || "unbekannt"} ·{" "}
                     {data.age || "unbekannt"}
+                    {data.area ? ` · Revierteil: ${data.area}` : ""}
                   </p>
                   {data.weapon_name || data.hunter || data.distance_m ? (
                     <p className="event-meta event-meta--weapon">
@@ -175,28 +190,32 @@ export default function KillsPage() {
                     <p className="event-meta event-meta--weapon">🌡️ {entryWeatherText(data)}</p>
                   ) : null}
                   {data.note ? <p className="event-note">{data.note}</p> : null}
+                  <PhotoGallery photos={data.photos || []} />
                   <p className="event-coords">
                     {Number(data.lat).toFixed(5)}° N, {Number(data.lng).toFixed(5)}° O
                   </p>
                 </div>
-                {canWrite ? (
-                  <div className="event-actions">
-                    <button
-                      type="button"
-                      className="btn btn-small btn-secondary"
-                      onClick={() => setModal({ mode: "edit", item })}
-                    >
-                      Bearbeiten
-                    </button>
-                    <button
-                      type="button"
-                      className="btn btn-small btn-danger-ghost"
-                      onClick={() => setDeleteTarget(item)}
-                    >
-                      Löschen
-                    </button>
-                  </div>
-                ) : null}
+                <div className="event-actions">
+                  <CommentsButton target={item} />
+                  {canWrite ? (
+                    <>
+                      <button
+                        type="button"
+                        className="btn btn-small btn-secondary"
+                        onClick={() => setModal({ mode: "edit", item })}
+                      >
+                        Bearbeiten
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-small btn-danger-ghost"
+                        onClick={() => setDeleteTarget(item)}
+                      >
+                        Löschen
+                      </button>
+                    </>
+                  ) : null}
+                </div>
               </article>
             );
           })}

@@ -1,8 +1,11 @@
 import React, { useMemo, useState } from "react";
 
+import { CommentsButton } from "../components/Comments";
 import { DiaryFormModal } from "../components/forms";
+import { PhotoGallery } from "../components/Photos";
 import { ConfirmDialog, EmptyState, PageHeader } from "../components/ui";
 import { diaryToCsv, downloadText, formatDateTime, formatDistance, getDiaryType } from "../constants";
+import { exportDiaryPdf } from "../pdf";
 import { useApp } from "../store";
 
 function monthLabel(iso) {
@@ -20,7 +23,7 @@ function timeOnly(iso) {
 }
 
 export default function DiaryPage() {
-  const { items, upsertItem, deleteItem, user, toast } = useApp();
+  const { items, revier, upsertItem, deleteItem, user, toast } = useApp();
   const [modal, setModal] = useState(null);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [query, setQuery] = useState("");
@@ -80,6 +83,12 @@ export default function DiaryPage() {
     window.print();
   };
 
+  const exportPdf = () => {
+    if (!entries.length) return;
+    exportDiaryPdf(entries, revier?.name || "Mein Revier");
+    toast("Jagdtagebuch als PDF exportiert.", "success");
+  };
+
   return (
     <div className="page diary-page">
       <PageHeader
@@ -92,6 +101,9 @@ export default function DiaryPage() {
               <>
                 <button type="button" className="btn btn-secondary no-print" onClick={printDiary}>
                   🖨️ Drucken
+                </button>
+                <button type="button" className="btn btn-secondary no-print" onClick={exportPdf}>
+                  📄 PDF
                 </button>
                 <button type="button" className="btn btn-secondary no-print" onClick={exportCsv}>
                   ⬇ CSV-Export
@@ -205,25 +217,29 @@ export default function DiaryPage() {
                         </div>
                       ) : null}
                       {d.notes ? <p className="event-note">{d.notes}</p> : null}
+                      <PhotoGallery photos={d.photos || []} />
                     </div>
-                    {canWrite ? (
-                      <div className="event-actions no-print">
-                        <button
-                          type="button"
-                          className="btn btn-small btn-secondary"
-                          onClick={() => setModal({ mode: "edit", item })}
-                        >
-                          Bearbeiten
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-small btn-danger-ghost"
-                          onClick={() => setDeleteTarget(item)}
-                        >
-                          Löschen
-                        </button>
-                      </div>
-                    ) : null}
+                    <div className="event-actions no-print">
+                      <CommentsButton target={item} />
+                      {canWrite ? (
+                        <>
+                          <button
+                            type="button"
+                            className="btn btn-small btn-secondary"
+                            onClick={() => setModal({ mode: "edit", item })}
+                          >
+                            Bearbeiten
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-small btn-danger-ghost"
+                            onClick={() => setDeleteTarget(item)}
+                          >
+                            Löschen
+                          </button>
+                        </>
+                      ) : null}
+                    </div>
                   </article>
                 );
               })}

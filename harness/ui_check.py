@@ -276,6 +276,9 @@ async () => {
 
   const w1 = '77777777-7777-4777-8777-777777777701';
   const w2 = '77777777-7777-4777-8777-777777777702';
+  const nowDate = new Date(now);
+  const jyStart = nowDate.getMonth() >= 3 ? nowDate.getFullYear() : nowDate.getFullYear() - 1;
+  const jagdjahr = `${jyStart}/${jyStart + 1}`;
   const items = [
     {id: m1, kind: 'marker', data: {type: 'kanzel', name: 'Alte Eiche', note: 'Zugang über den Forstweg, freie Sicht auf die Lichtung.', lat: 50.8932, lng: 10.7272}, updated_at: past(60)},
     {id: m2, kind: 'marker', data: {type: 'hochsitz', name: 'Buchenhang', note: 'Für Schwarzwild am Morgen.', lat: 50.8958, lng: 10.7314}, updated_at: past(59)},
@@ -291,9 +294,9 @@ async () => {
     {id: '22222222-2222-4222-8222-222222222203', kind: 'sighting', data: {species: 'fuchs', count: 1, observed_at: past(180), distance_m: 64, weather_temp: 7, weather_wind_kmh: 14, weather_wind_dir: 315, weather_wind_label: 'NW', weather_code: 2, note: 'Fuchs am Waldrand.', lat: 50.8921, lng: 10.7254}, updated_at: past(52)},
     {id: '22222222-2222-4222-8222-222222222204', kind: 'sighting', data: {species: 'damwild', count: 2, observed_at: past(3100), note: 'Zwei Tiere auf dem Wechsel.', lat: 50.8865, lng: 10.7262}, updated_at: past(51)},
 
-    {id: '33333333-3333-4333-8333-333333333301', kind: 'kill', data: {species: 'rehwild', sex: 'männlich', age: 'Altier', weight_kg: 18.5, weapon_id: w1, weapon_name: 'Büchse .308', caliber: '.308 Win', hunter: 'Max Jäger', distance_m: 80, weather_temp: 7, weather_wind_kmh: 14, weather_wind_dir: 315, weather_wind_label: 'NW', weather_code: 2, hunted_at: past(7400), note: 'Schuss auf 80 m, Flucht 30 m.', lat: 50.8933, lng: 10.7275}, updated_at: past(50)},
-    {id: '33333333-3333-4333-8333-333333333302', kind: 'kill', data: {species: 'schwarzwild', sex: 'weiblich', age: 'Jungtier', weight_kg: 62.0, weapon_id: w1, weapon_name: 'Büchse .308', caliber: '.308 Win', hunter: 'Revierverwalter', distance_m: 55, weather_temp: 7, weather_wind_kmh: 14, weather_wind_dir: 315, weather_wind_label: 'NW', weather_code: 2, hunted_at: past(2900), note: 'Überläufer, 62 kg.', lat: 50.8959, lng: 10.7311}, updated_at: past(49)},
-    {id: '33333333-3333-4333-8333-333333333303', kind: 'kill', data: {species: 'damwild', sex: 'männlich', age: 'Altier', weight_kg: 74.0, weapon_id: w1, weapon_name: 'Büchse .308', caliber: '.308 Win', hunter: 'Max Jäger', distance_m: 120, hunted_at: past(17300), note: 'Ansitz Waldwiese.', lat: 50.8888, lng: 10.7246}, updated_at: past(48)},
+    {id: '33333333-3333-4333-8333-333333333301', kind: 'kill', data: {species: 'rehwild', sex: 'männlich', age: 'Altier', weight_kg: 18.5, weapon_id: w1, weapon_name: 'Büchse .308', caliber: '.308 Win', hunter: 'Max Jäger', area: 'Alte Eiche', distance_m: 80, weather_temp: 7, weather_wind_kmh: 14, weather_wind_dir: 315, weather_wind_label: 'NW', weather_code: 2, hunted_at: past(7400), note: 'Schuss auf 80 m, Flucht 30 m.', lat: 50.8933, lng: 10.7275}, updated_at: past(50)},
+    {id: '33333333-3333-4333-8333-333333333302', kind: 'kill', data: {species: 'schwarzwild', sex: 'weiblich', age: 'Jungtier', weight_kg: 62.0, weapon_id: w1, weapon_name: 'Büchse .308', caliber: '.308 Win', hunter: 'Revierverwalter', area: 'Buchenhang', distance_m: 55, weather_temp: 7, weather_wind_kmh: 14, weather_wind_dir: 315, weather_wind_label: 'NW', weather_code: 2, hunted_at: past(2900), note: 'Überläufer, 62 kg.', lat: 50.8959, lng: 10.7311}, updated_at: past(49)},
+    {id: '33333333-3333-4333-8333-333333333303', kind: 'kill', data: {species: 'damwild', sex: 'männlich', age: 'Altier', weight_kg: 74.0, weapon_id: w1, weapon_name: 'Büchse .308', caliber: '.308 Win', hunter: 'Max Jäger', area: 'Waldwiese', distance_m: 120, hunted_at: past(17300), note: 'Ansitz Waldwiese.', lat: 50.8888, lng: 10.7246}, updated_at: past(48)},
 
     {id: '44444444-4444-4444-8444-444444444401', kind: 'task', data: {title: 'Kirrung Talweg auffüllen', due_date: dayStr(1), assignee: 'Max Jäger', note: 'Mais und Salzlecke nachfüllen.', done: false}, updated_at: past(47)},
     {id: '44444444-4444-4444-8444-444444444402', kind: 'task', data: {title: 'Kanzel Alte Eiche streichen', due_date: dayStr(5), assignee: 'Revierverwalter', note: 'Holzschutzmittel steht im Geräteschuppen.', done: false}, updated_at: past(46)},
@@ -303,6 +306,11 @@ async () => {
     {id: '88888888-8888-4888-8888-888888888801', kind: 'diary', data: {hunt_type: 'ansitz', occurred_at: past(7250), end_at: past(7120), marker_id: m1, marker_name: 'Alte Eiche', place: 'Alte Eiche', hunter: 'Max Jäger', weather: 'Nebel', temperature_c: 4, wind: 'NW 2, leicht', distance_m: 120, observation: 'Ricke mit Kitz auf der Lichtung, zog ruhig Richtung Waldrand.', harvest: '', notes: 'Ruhiger Morgen, gute Sicht trotz Nebel.'}, updated_at: past(40)},
     {id: '88888888-8888-4888-8888-888888888802', kind: 'diary', data: {hunt_type: 'pirsch', occurred_at: past(2900), end_at: past(2840), marker_id: '', marker_name: '', place: 'Buchenhang / Wechsel', hunter: 'Revierverwalter', weather: 'Bewölkt', temperature_c: 8, wind: 'W 4', distance_m: 55, observation: 'Frische Fährten und Wühlstellen am Wechsel.', harvest: 'Schwarzwild Überläufer 62 kg, Schuss auf 55 m', notes: 'Sofort nach dem Schuss geflüchtet, kurze Nachsuche.'}, updated_at: past(39)},
     {id: '88888888-8888-4888-8888-888888888803', kind: 'diary', data: {hunt_type: 'drueckjagd', occurred_at: past(17300), end_at: past(17180), marker_id: m3, marker_name: 'Waldwiese', place: 'Waldwiese', hunter: 'Max Jäger', weather: 'Regen', temperature_c: 9, wind: 'SW 5', distance_m: 110, observation: 'Damwild trat aus dem Fichtenbestand auf die Wiese.', harvest: 'Damwild Altier 74 kg', notes: 'Drückjagd mit drei Schützen, sauberer Schuss.'}, updated_at: past(38)},
+
+    {id: '99999999-9999-4999-8999-999999999901', kind: 'plan', data: {jagdjahr, targets: {rehwild: 8, schwarzwild: 5, damwild: 3, fuchs: 4, rotwild: 2}}, updated_at: past(37)},
+    {id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaa01', kind: 'damage', data: {title: 'Wildschaden Maisfeld am Waldrand', damage_type: 'wildschaden', species: 'schwarzwild', detected_at: past(600), status: 'offen', reporter: 'Max Jäger', place: 'Feldrand Buchenhang', description: 'Frische Wühlstellen auf ca. 80 m², mehrere Fährten Richtung Wald.', lat: 50.8912, lng: 10.7352, photos: []}, updated_at: past(36)},
+    {id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbb01', kind: 'comment', data: {target_id: '33333333-3333-4333-8333-333333333301', target_kind: 'kill', text: 'Starker Bock – Trophäe bitte präparieren lassen.', author: 'Max Jäger', created_at: past(35)}, updated_at: past(35)},
+    {id: 'cccccccc-cccc-4ccc-8ccc-cccccccccc01', kind: 'track', data: {name: 'Pirsch am Morgen', started_at: past(360), ended_at: past(300), points: [[50.8892, 10.7232], [50.8901, 10.7251], [50.8914, 10.7272], [50.8926, 10.7291], [50.8932, 10.7272]], distance_m: 420, duration_min: 60}, updated_at: past(34)},
 
     {id: '55555555-5555-4555-8555-555555555501', kind: 'booking', data: {marker_id: m1, marker_name: 'Alte Eiche', start_at: localAt(1, 6, 0), end_at: localAt(1, 8, 0), hunter: 'Max Jäger', note: 'Ansitz auf Rehwild.'}, updated_at: past(43)},
     {id: '55555555-5555-4555-8555-555555555502', kind: 'booking', data: {marker_id: m2, marker_name: 'Buchenhang', start_at: localAt(1, 6, 30), end_at: localAt(1, 8, 30), hunter: 'Revierverwalter', note: 'Schwarzwild-Wechsel.'}, updated_at: past(42)},
@@ -433,6 +441,14 @@ def run_pwa_and_offline(browser, base: str, out_dir: Path):
     page.goto(f"{base}/#/kills", wait_until="domcontentloaded")
     page.wait_for_selector(".app-shell", timeout=15000)
     check("Offline: Deep-Link #/kills lädt", "Strecke" in page.locator(".page-header h1").inner_text(), page.locator(".page-header h1").inner_text())
+    with page.expect_download(timeout=15000) as offline_pdf_info:
+        page.get_by_role("button", name=re.compile("PDF")).click()
+    offline_pdf_bytes = Path(offline_pdf_info.value.path()).read_bytes()
+    check(
+        "Offline: Streckenliste als PDF exportierbar",
+        offline_pdf_bytes.startswith(b"%PDF") and len(offline_pdf_bytes) > 2000,
+        f"{offline_pdf_info.value.suggested_filename} ({len(offline_pdf_bytes)} Bytes)",
+    )
 
     # Wieder online → Outbox-Sync
     context.set_offline(False)
@@ -464,7 +480,7 @@ def run_layout_sweep(browser, base: str, out_dir: Path):
     print("\n── Layout-Sweep ──")
     widths_mobile = [320, 360, 375, 390, 414, 430]
     widths_desktop = [768, 1024, 1280, 1440, 1920]
-    tabs = ["map", "diary", "sightings", "kills", "bookings", "tasks", "weapons", "settings", "more"]
+    tabs = ["map", "diary", "sightings", "kills", "bookings", "tasks", "damages", "stats", "weapons", "settings", "more"]
 
     for width in widths_mobile + widths_desktop:
         mobile = width in widths_mobile
@@ -525,7 +541,41 @@ def run_layout_sweep(browser, base: str, out_dir: Path):
 
 def run_interactions(browser, base: str, out_dir: Path):
     print("\n── Interaktionen (Desktop) ──")
+    try:
+        from PIL import Image
+
+        photo_path = out_dir / "ui-test-photo.jpg"
+        img = Image.new("RGB", (160, 120), (196, 122, 44))
+        img.save(photo_path, "JPEG", quality=88)
+    except Exception:
+        photo_path = out_dir / "ui-test-photo.png"
+        photo_path.write_bytes(
+            bytes.fromhex(
+                "89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c489"
+                "0000000d49444154789c63f8cfc0f01f0005fe02fea7d6d47b0000000049454e44ae426082"
+            )
+        )
     context = browser.new_context(viewport={"width": 1440, "height": 900})
+    context.grant_permissions(["geolocation", "notifications"])
+    context.add_init_script(
+        """
+        (() => {
+          class TestNotification {
+            static permission = "granted";
+            static requestPermission = () => Promise.resolve("granted");
+            constructor(title, options) {
+              window.__lastTestNotification = { title, ...(options || {}) };
+            }
+          }
+          try {
+            Object.defineProperty(window, "Notification", {
+              value: TestNotification, configurable: true, writable: true,
+            });
+          } catch (e) {}
+        })();
+        """
+    )
+    context.set_geolocation({"latitude": 50.892, "longitude": 10.728})
     login_res = context.request.post(f"{base}/api/auth/login", data={"username": USERNAME, "password": PASSWORD})
     assert login_res.ok
     context.route(
@@ -594,12 +644,39 @@ def run_interactions(browser, base: str, out_dir: Path):
     page.locator(".map-banner--measure").get_by_role("button", name="Fertig").click()
     check("Karte: Messmodus beendet", page.locator(".map-banner--measure").count() == 0)
 
+    # 0b) GPS-Pirsch-Track aufzeichnen
+    page.get_by_label("Pirsch-Track per GPS aufzeichnen").click()
+    page.wait_for_selector(".map-banner--record", timeout=10000)
+    page.wait_for_function(
+        "() => { const m = (document.querySelector('.map-banner--record')?.innerText || '').match(/(\\d+) GPS-Punkt/); return m && Number(m[1]) >= 1; }",
+        timeout=15000,
+    )
+    page.context.set_geolocation({"latitude": 50.893, "longitude": 10.729})
+    page.wait_for_function(
+        "() => { const m = (document.querySelector('.map-banner--record')?.innerText || '').match(/(\\d+) GPS-Punkt/); return m && Number(m[1]) >= 2; }",
+        timeout=15000,
+    )
+    record_text = page.locator(".map-banner--record").inner_text()
+    check("Karte: GPS-Track zeichnet Punkte auf", bool(re.search(r"\d+ GPS-Punkt", record_text)), record_text)
+    page.get_by_role("button", name="Aufzeichnung beenden & speichern").click()
+    page.wait_for_timeout(1200)
+    track_state = page.evaluate(
+        "async () => (await (await fetch('/api/sync')).json()).items.filter((i) => i.kind === 'track' && i.data.name.startsWith('Pirsch'))"
+    )
+    check(
+        "Karte: Pirsch-Track gespeichert",
+        len(track_state) >= 2 and any(len(item.get("data", {}).get("points", [])) >= 2 for item in track_state),
+        f"tracks={len(track_state)}",
+    )
+
     # 1) Marker über FAB + Karte anlegen
     page.locator(".map-fab").click()
     page.get_by_role("menuitem", name="Einrichtung").click()
     box = page.locator(".map-canvas").bounding_box()
     page.locator(".map-canvas").click(position={"x": box["width"] * 0.55, "y": box["height"] * 0.55})
     page.wait_for_selector(".modal", timeout=10000)
+    marker_types = page.get_by_label("Art").locator("option").all_inner_texts()
+    check("UI: Wildwechsel als Einrichtungsart verfügbar", any("Wildwechsel" in opt for opt in marker_types), str(marker_types))
     page.get_by_label("Name").fill("Testkanzel")
     page.get_by_label("Notiz (optional)").fill("Automatischer UI-Test")
     page.get_by_role("button", name="Speichern").click()
@@ -644,16 +721,48 @@ def run_interactions(browser, base: str, out_dir: Path):
         weather_note,
     )
     page.get_by_label("Notiz (optional)").fill("UI-Test-Sichtung")
+    page.locator(".modal .photo-file-input").set_input_files(str(photo_path))
+    page.wait_for_selector(".modal .photo-edit-item img", timeout=10000)
+    check("UI: Foto im Beobachtungsformular verkleinert", page.locator(".modal .photo-edit-item img").count() == 1)
     page.get_by_role("button", name="Speichern").click()
     page.wait_for_selector(".event-card:has-text('UI-Test-Sichtung')", timeout=10000)
     check("UI: Sichtung angelegt", page.locator(".event-card:has-text('UI-Test-Sichtung')").count() == 1)
-    sighting_text = page.locator(".event-card:has-text('UI-Test-Sichtung')").inner_text()
+    card = page.locator(".event-card:has-text('UI-Test-Sichtung')")
+    sighting_text = card.inner_text()
     check(
         "UI: Entfernung & Wetter an Sichtung gespeichert",
         f"📏 {fmt_distance(stored_measure['meters'])}" in sighting_text and "7 °C · NW 14 km/h" in sighting_text,
         sighting_text,
     )
-    card = page.locator(".event-card:has-text('UI-Test-Sichtung')")
+    check("UI: Foto-Anhang an Sichtung sichtbar", card.locator(".photo-thumb img").count() == 1)
+    page.wait_for_timeout(1000)
+    synced_photos = page.evaluate(
+        "async () => { const r = await (await fetch('/api/sync')).json(); const s = r.items.find((i) => i.kind === 'sighting' && i.data.note === 'UI-Test-Sichtung'); return s ? (s.data.photos || []) : []; }"
+    )
+    check(
+        "UI: Foto komprimiert in IndexedDB/Server gespeichert",
+        len(synced_photos) == 1
+        and str(synced_photos[0].get("data", "")).startswith("data:image/jpeg")
+        and len(str(synced_photos[0].get("data", ""))) <= 420000
+        and synced_photos[0].get("compressed_bytes", 0) > 0,
+        f"photos={len(synced_photos)} bytes={synced_photos[0].get('compressed_bytes') if synced_photos else '-'}",
+    )
+
+    # 4b) Kommentar an Sichtung hinzufügen und löschen
+    card.get_by_role("button", name=re.compile("Kommentar")).click()
+    page.wait_for_selector(".modal .comment-form", timeout=10000)
+    check("UI: Kommentar-Dialog öffnet", page.locator(".modal h2").inner_text() == "Kommentare")
+    page.get_by_label("Neuer Kommentar").fill("UI-Test-Kommentar zur Sichtung")
+    page.get_by_role("button", name="Kommentar speichern").click()
+    page.wait_for_selector(".comment-item:has-text('UI-Test-Kommentar zur Sichtung')", timeout=10000)
+    comment_text = page.locator(".comment-item:has-text('UI-Test-Kommentar zur Sichtung')").inner_text()
+    check("UI: Kommentar gespeichert und angezeigt", "UI-Test-Kommentar zur Sichtung" in comment_text, comment_text)
+    page.locator(".comment-item:has-text('UI-Test-Kommentar zur Sichtung') .comment-delete").click()
+    page.wait_for_timeout(700)
+    check("UI: Kommentar gelöscht", page.locator(".comment-item:has-text('UI-Test-Kommentar zur Sichtung')").count() == 0)
+    page.locator(".modal-close").click()
+    page.wait_for_timeout(300)
+
     card.get_by_role("button", name="Löschen").click()
     page.wait_for_selector(".modal")
     page.locator(".modal").get_by_role("button", name="Löschen").click()
@@ -669,6 +778,24 @@ def run_interactions(browser, base: str, out_dir: Path):
     path = download.path()
     content = Path(path).read_text(encoding="utf-8-sig")
     check("UI: CSV-Export funktioniert", download.suggested_filename.endswith(".csv") and "Wildart" in content and "Rehwild" in content and "Waffe" in content and "Büchse .308" in content, download.suggested_filename)
+    with page.expect_download(timeout=15000) as kills_pdf_info:
+        page.get_by_role("button", name=re.compile("PDF")).click()
+    kills_pdf = kills_pdf_info.value
+    kills_pdf_bytes = Path(kills_pdf.path()).read_bytes()
+    check(
+        "UI: Streckenliste als PDF exportiert",
+        kills_pdf.suggested_filename.startswith("streckenliste-")
+        and kills_pdf.suggested_filename.endswith(".pdf")
+        and kills_pdf_bytes.startswith(b"%PDF")
+        and len(kills_pdf_bytes) > 2000,
+        f"{kills_pdf.suggested_filename} ({len(kills_pdf_bytes)} Bytes)",
+    )
+    kill_card = page.locator(".event-card", has_text="Rehwild").first
+    check(
+        "UI: Kommentar-Zähler am Streckeneintrag",
+        kill_card.locator(".comments-btn").count() == 1 and "1" in kill_card.locator(".comments-btn").inner_text(),
+        kill_card.locator(".comments-btn").inner_text() if kill_card.locator(".comments-btn").count() else "",
+    )
 
     # 5b) Abschuss-Formular: Waffe, Schütze und Entfernung
     page.get_by_role("button", name="＋ Eintrag").click()
@@ -738,6 +865,18 @@ def run_interactions(browser, base: str, out_dir: Path):
         diary_dl.suggested_filename.startswith("jagdtagebuch-") and "Anblick" in diary_content and "Entfernung (m)" in diary_content and "UI-Test-Anblick auf der Wiese" in diary_content,
         diary_dl.suggested_filename,
     )
+    with page.expect_download(timeout=15000) as diary_pdf_info:
+        page.get_by_role("button", name=re.compile("PDF")).click()
+    diary_pdf = diary_pdf_info.value
+    diary_pdf_bytes = Path(diary_pdf.path()).read_bytes()
+    check(
+        "UI: Jagdtagebuch als PDF exportiert",
+        diary_pdf.suggested_filename.startswith("jagdtagebuch-")
+        and diary_pdf.suggested_filename.endswith(".pdf")
+        and diary_pdf_bytes.startswith(b"%PDF")
+        and len(diary_pdf_bytes) > 2000,
+        f"{diary_pdf.suggested_filename} ({len(diary_pdf_bytes)} Bytes)",
+    )
     page.locator(".diary-card", has_text="UI-Test-Anblick auf der Wiese").get_by_role("button", name="Löschen").click()
     page.wait_for_selector(".modal")
     page.locator(".modal").get_by_role("button", name="Löschen").click()
@@ -752,6 +891,37 @@ def run_interactions(browser, base: str, out_dir: Path):
     check("UI: Ansitz-Formular öffnet", page.locator(".modal h2").inner_text() == "Ansitz planen")
     page.locator(".modal").get_by_role("button", name="Abbrechen").click()
     page.wait_for_timeout(200)
+    with page.expect_download(timeout=10000) as ics_dl_info:
+        page.get_by_role("button", name="📅 Kalender (.ics)").click()
+    ics_dl = ics_dl_info.value
+    ics_content = Path(ics_dl.path()).read_text(encoding="utf-8")
+    check(
+        "UI: Ansitz-Kalender als .ics exportiert",
+        ics_dl.suggested_filename.startswith("ansitze-")
+        and ics_dl.suggested_filename.endswith(".ics")
+        and "BEGIN:VCALENDAR" in ics_content
+        and "BEGIN:VEVENT" in ics_content
+        and "SUMMARY:Ansitz:" in ics_content
+        and "BEGIN:VALARM" in ics_content
+        and "TRIGGER:-PT30M" in ics_content,
+        ics_dl.suggested_filename,
+    )
+    check("UI: .ics-Button pro Ansitz", page.locator(".event-card").get_by_role("button", name="📅 .ics").count() >= 3)
+    rem_btn = page.get_by_role("button", name=re.compile("Erinnerungen"))
+    rem_btn.click()
+    page.wait_for_timeout(500)
+    rem_state = page.evaluate("() => localStorage.getItem('rc_booking_reminders')")
+    check(
+        "UI: Ansitz-Erinnerungen aktivierbar",
+        rem_state == "1" and "Erinnerungen an" in page.get_by_role("button", name=re.compile("Erinnerungen")).inner_text(),
+        f"state={rem_state}",
+    )
+    page.get_by_role("button", name=re.compile("Erinnerungen")).click()
+    page.wait_for_timeout(300)
+    check(
+        "UI: Ansitz-Erinnerungen deaktivierbar",
+        page.evaluate("() => localStorage.getItem('rc_booking_reminders')") == "0",
+    )
 
     # 7) Aufgabe abhaken und zurück
     page.locator(".sidebar .nav-item", has_text="Aufgaben").click()
@@ -766,6 +936,85 @@ def run_interactions(browser, base: str, out_dir: Path):
     page.locator(".task-card", has_text="Kirrung Talweg auffüllen").locator(".task-check").click()
     page.wait_for_timeout(700)
 
+    # 7b) Statistik: Soll/Ist, Plan speichern, Filter, Monatsdiagramm
+    page.locator(".sidebar .nav-item", has_text="Statistik").click()
+    page.wait_for_selector(".stats-bars", timeout=10000)
+    page.wait_for_function(
+        "() => document.querySelector('input[aria-label^=\"Soll Rehwild\"]')?.value === '8'"
+        " && document.querySelector('input[aria-label^=\"Soll Schwarzwild\"]')?.value === '5'",
+        timeout=5000,
+    )
+    check(
+        "UI: Statistik-Seite lädt",
+        "Statistik" in page.locator(".page-header h1").inner_text()
+        and page.locator(".stats-bar-row").count() >= 1
+        and page.locator(".stats-month-col").count() == 12,
+        f"bars={page.locator('.stats-bar-row').count()} months={page.locator('.stats-month-col').count()}",
+    )
+    check(
+        "UI: Jahresabschussplan aus Seed geladen",
+        page.get_by_label(re.compile(r"Soll Rehwild")).input_value() == "8"
+        and page.get_by_label(re.compile(r"Soll Schwarzwild")).input_value() == "5",
+    )
+    page.get_by_label(re.compile(r"Soll Rehwild")).fill("12")
+    page.get_by_role("button", name="Plan speichern").click()
+    page.wait_for_timeout(900)
+    reh_row = page.locator(".stats-bar-row", has_text="Rehwild")
+    check(
+        "UI: Jahresabschussplan gespeichert",
+        reh_row.count() == 1 and "Soll 12" in reh_row.inner_text(),
+        reh_row.inner_text() if reh_row.count() else "",
+    )
+    weapon_filter_opts = page.get_by_label("Waffe").locator("option").all_inner_texts()
+    page.get_by_label("Waffe").select_option(label="Büchse .308")
+    page.wait_for_timeout(300)
+    check(
+        "UI: Statistik-Filter Waffe",
+        any("Büchse .308" in opt for opt in weapon_filter_opts)
+        and page.locator(".stat-card").first.locator(".stat-value").inner_text() == "3",
+        f"options={weapon_filter_opts} value={page.locator('.stat-card').first.locator('.stat-value').inner_text()}",
+    )
+    page.get_by_label("Waffe").select_option(label="Alle Waffen")
+    page.get_by_label("Revierteil").select_option(label="Buchenhang")
+    page.wait_for_timeout(300)
+    check("UI: Statistik-Filter Revierteil", page.locator(".stat-card").first.locator(".stat-value").inner_text() == "1")
+    page.get_by_label("Revierteil").select_option(label="Alle Revierteile")
+
+    # 7c) Wildschaden-Modul: anlegen, Foto, Status, löschen
+    page.locator(".sidebar .nav-item", has_text="Wildschaden").click()
+    page.wait_for_selector(".damage-card", timeout=10000)
+    check(
+        "UI: Wildschaden-Seite lädt mit Seed-Meldung",
+        "Wildschaden" in page.locator(".page-header h1").inner_text()
+        and "Maisfeld am Waldrand" in page.locator(".damage-card").first.inner_text(),
+    )
+    page.get_by_role("button", name="＋ Meldung").click()
+    page.wait_for_selector(".modal")
+    check("UI: Wildschaden-Formular öffnet", page.locator(".modal h2").inner_text() == "Neue Wildschaden-Meldung")
+    page.get_by_label("Titel / Bezeichnung").fill("UI-Test Wildschaden")
+    page.get_by_label("Ort / Flur / Revierteil").fill("UI-Test Feld")
+    page.get_by_label("Beschreibung (optional)").fill("UI-Test Beschreibung")
+    page.locator(".modal .photo-file-input").set_input_files(str(photo_path))
+    page.wait_for_selector(".modal .photo-edit-item img", timeout=10000)
+    page.get_by_role("button", name="Speichern").click()
+    page.wait_for_selector(".damage-card:has-text('UI-Test Wildschaden')", timeout=10000)
+    dam_card = page.locator(".damage-card:has-text('UI-Test Wildschaden')")
+    check(
+        "UI: Wildschaden-Meldung mit Foto angelegt",
+        "UI-Test Feld" in dam_card.inner_text() and dam_card.locator(".photo-thumb img").count() == 1,
+    )
+    dam_card.get_by_role("button", name="✓ Erledigt").click()
+    page.wait_for_selector(".damage-card:has-text('UI-Test Wildschaden') .pill:has-text('Erledigt')", timeout=10000)
+    check("UI: Wildschaden-Status auf erledigt", "Erledigt" in page.locator(".damage-card", has_text="UI-Test Wildschaden").inner_text())
+    page.locator(".damage-card", has_text="UI-Test Wildschaden").get_by_role("button", name="Löschen").click()
+    page.wait_for_selector(".modal")
+    page.locator(".modal").get_by_role("button", name="Löschen").click()
+    page.wait_for_timeout(700)
+    check("UI: Wildschaden-Meldung gelöscht", page.locator(".damage-card:has-text('UI-Test Wildschaden')").count() == 0)
+    page.locator(".filter-chip", has_text="Offen").click()
+    page.wait_for_timeout(300)
+    check("UI: Wildschaden-Statusfilter", page.locator(".damage-card").count() >= 1)
+
     # 8) Karten-Panel: Ebenen & Offline-Übersicht
     page.locator(".sidebar .nav-item", has_text="Karte").click()
     page.wait_for_selector(".map-shell")
@@ -775,6 +1024,8 @@ def run_interactions(browser, base: str, out_dir: Path):
     check("UI: Kartenpanel öffnet", page.locator(".map-panel").count() == 1)
     panel_text = page.locator(".map-panel").inner_text()
     check("UI: Offline-Bereich sichtbar", "offline-karten" in panel_text.lower() and "kacheln" in panel_text.lower(), panel_text[:160])
+    check("UI: Pirsch-Track-Ebene im Kartenpanel", "Pirsch-Tracks" in panel_text, panel_text[:220])
+    check("UI: Gespeicherter Track in Karte geladen", page.locator(".leaflet-overlay-pane path").count() >= 1)
     page.locator(".map-panel").get_by_role("button", name="Kartenpanel schließen").click()
     context.close()
 

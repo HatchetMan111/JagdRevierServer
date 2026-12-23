@@ -41,9 +41,9 @@ from .db import (
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$")
 ITEM_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-ITEM_KINDS = {"marker", "sighting", "kill", "booking", "task", "weapon", "diary"}
+ITEM_KINDS = {"marker", "sighting", "kill", "booking", "task", "weapon", "diary", "plan", "damage", "track", "comment"}
 ROLES = {"admin", "member", "guest"}
-MAX_ITEM_BYTES = 32_768
+MAX_ITEM_BYTES = 1_500_000
 MAX_BOUNDARY_POINTS = 400
 
 
@@ -267,7 +267,7 @@ def validate_item(item: SyncItemIn) -> dict[str, Any]:
     except (TypeError, ValueError) as exc:
         raise bad("Item-Daten sind nicht als JSON speicherbar.") from exc
     if len(encoded.encode("utf-8")) > MAX_ITEM_BYTES:
-        raise bad("Item-Daten sind zu groß (max. 32 KB).")
+        raise bad("Item-Daten sind zu groß (max. 1,5 MB inkl. komprimierter Fotos).")
     return {
         "id": item_id,
         "kind": item.kind,

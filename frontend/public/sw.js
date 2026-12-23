@@ -1,5 +1,5 @@
 /* RevierCockpit Service Worker – App-Shell + Assets offline, API niemals cachen. */
-const CACHE_VERSION = "reviercockpit-v2";
+const CACHE_VERSION = "reviercockpit-v3";
 const SHELL = [
   "/",
   "/index.html",

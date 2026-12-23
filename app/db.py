@@ -8,7 +8,7 @@ from pathlib import Path
 ITEMS_TABLE_SQL = """
 CREATE TABLE IF NOT EXISTS items (
     id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL CHECK (kind IN ('marker', 'sighting', 'kill', 'booking', 'task', 'weapon', 'diary')),
+    kind TEXT NOT NULL CHECK (kind IN ('marker', 'sighting', 'kill', 'booking', 'task', 'weapon', 'diary', 'plan', 'damage', 'track', 'comment')),
     data TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     created_by TEXT,
@@ -91,7 +91,7 @@ def migrate_items_schema(conn: sqlite3.Connection) -> None:
             """
             CREATE TABLE items (
                 id TEXT PRIMARY KEY,
-                kind TEXT NOT NULL CHECK (kind IN ('marker', 'sighting', 'kill', 'booking', 'task', 'weapon', 'diary')),
+                kind TEXT NOT NULL CHECK (kind IN ('marker', 'sighting', 'kill', 'booking', 'task', 'weapon', 'diary', 'plan', 'damage', 'track', 'comment')),
                 data TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 created_by TEXT,

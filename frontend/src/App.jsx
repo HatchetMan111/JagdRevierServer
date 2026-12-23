@@ -14,13 +14,16 @@ import {
   windDirection,
 } from "./constants";
 import BookingsPage from "./pages/BookingsPage";
+import DamagesPage from "./pages/DamagesPage";
 import DiaryPage from "./pages/DiaryPage";
 import KillsPage from "./pages/KillsPage";
 import MorePage from "./pages/MorePage";
 import SettingsPage from "./pages/SettingsPage";
 import SightingsPage from "./pages/SightingsPage";
+import StatsPage from "./pages/StatsPage";
 import TasksPage from "./pages/TasksPage";
 import WeaponsPage from "./pages/WeaponsPage";
+import { checkDueBookingReminders, remindersEnabled } from "./reminders";
 import { useApp } from "./store";
 
 const SIDEBAR_ITEMS = [
@@ -30,6 +33,8 @@ const SIDEBAR_ITEMS = [
   { key: "kills", label: "Strecke", icon: "🎯" },
   { key: "bookings", label: "Ansitz", icon: "📅" },
   { key: "tasks", label: "Aufgaben", icon: "✅" },
+  { key: "damages", label: "Wildschaden", icon: "🚧" },
+  { key: "stats", label: "Statistik", icon: "📊" },
   { key: "weapons", label: "Waffen", icon: "🔫" },
 ];
 
@@ -41,8 +46,8 @@ const BOTTOM_ITEMS = [
   { key: "more", label: "Mehr", icon: "☰" },
 ];
 
-const MORE_TABS = ["bookings", "tasks", "weapons", "settings"];
-const ALL_TABS = ["map", "diary", "sightings", "kills", "bookings", "tasks", "weapons", "settings", "more"];
+const MORE_TABS = ["bookings", "tasks", "damages", "stats", "weapons", "settings"];
+const ALL_TABS = ["map", "diary", "sightings", "kills", "bookings", "tasks", "damages", "stats", "weapons", "settings", "more"];
 
 function tabFromHash() {
   const raw = (window.location.hash || "").replace(/^#\/?/, "").split("?")[0];
@@ -60,6 +65,7 @@ export default function App() {
     booted,
     user,
     revier,
+    items,
     weather,
     online,
     syncing,
@@ -87,6 +93,16 @@ export default function App() {
     const content = document.querySelector(".content");
     if (content) content.scrollTop = 0;
   }, []);
+
+  useEffect(() => {
+    if (!user || !remindersEnabled()) return undefined;
+    const run = () => {
+      checkDueBookingReminders(Object.values(items || {}));
+    };
+    run();
+    const interval = setInterval(run, 60000);
+    return () => clearInterval(interval);
+  }, [user, items]);
 
   const moon = moonInfo();
   const wInfo = weather ? weatherInfo(weather.code) : null;
@@ -138,6 +154,8 @@ export default function App() {
     if (tab === "kills") return <KillsPage />;
     if (tab === "bookings") return <BookingsPage />;
     if (tab === "tasks") return <TasksPage />;
+    if (tab === "damages") return <DamagesPage />;
+    if (tab === "stats") return <StatsPage />;
     if (tab === "weapons") return <WeaponsPage />;
     if (tab === "settings") return <SettingsPage />;
     if (tab === "more") return <MorePage />;
