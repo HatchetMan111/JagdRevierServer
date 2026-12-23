@@ -2,14 +2,19 @@ import React, { useEffect, useMemo, useState } from "react";
 
 import {
   AGE_OPTIONS,
+  DIARY_HUNT_TYPES,
+  DIARY_WEATHER_PRESETS,
   MARKER_TYPES,
   SEX_OPTIONS,
   SPECIES,
+  WEAPON_TYPES,
   formatDateTime,
   fromLocalInput,
   localDateTime,
   parseCoord,
   toLocalInput,
+  weatherInfo,
+  windDirection,
 } from "../constants";
 import { useApp } from "../store";
 import { Field, Modal } from "./ui";
@@ -252,12 +257,22 @@ export function SightingFormModal({ open, onClose, initial, coords, onSubmit }) 
 }
 
 export function KillFormModal({ open, onClose, initial, coords, onSubmit }) {
-  const { revier, toast } = useApp();
+  const { revier, items, user, toast } = useApp();
+  const weapons = useMemo(
+    () =>
+      Object.values(items)
+        .filter((i) => !i.deleted && i.kind === "weapon")
+        .sort((a, b) => String(a.data?.name || "").localeCompare(String(b.data?.name || ""), "de")),
+    [items]
+  );
   const [form, setForm] = useInitialForm(open, () => ({
     species: initial?.data?.species || "rehwild",
     sex: initial?.data?.sex || "unbekannt",
     age: initial?.data?.age || "unbekannt",
     weight_kg: initial?.data?.weight_kg ?? "",
+    weapon_id: initial?.data?.weapon_id || "",
+    hunter: initial?.data?.hunter || user?.display_name || "",
+    distance_m: initial?.data?.distance_m ?? "",
     hunted_at: initial?.data?.hunted_at
       ? toLocalInput(new Date(initial.data.hunted_at))
       : toLocalInput(new Date()),
@@ -272,10 +287,15 @@ export function KillFormModal({ open, onClose, initial, coords, onSubmit }) {
     const hunted = fromLocalInput(form.hunted_at);
     const weightRaw = String(form.weight_kg ?? "").replace(",", ".").trim();
     const weight = weightRaw === "" ? null : Number(weightRaw);
+    const distanceRaw = String(form.distance_m ?? "").replace(",", ".").trim();
+    const distance = distanceRaw === "" ? null : Number(distanceRaw);
+    const weapon = weapons.find((w) => w.id === form.weapon_id) || null;
     if (!SPECIES[form.species]) return toast("Bitte eine Wildart wählen.", "error");
     if (!hunted) return toast("Bitte Datum und Uhrzeit angeben.", "error");
     if (weight !== null && (!Number.isFinite(weight) || weight < 0 || weight > 1000))
       return toast("Gewicht muss zwischen 0 und 1000 kg liegen.", "error");
+    if (distance !== null && (!Number.isFinite(distance) || distance < 0 || distance > 2000))
+      return toast("Entfernung muss zwischen 0 und 2000 m liegen.", "error");
     if (!Number.isFinite(lat) || lat < -90 || lat > 90)
       return toast("Breitengrad muss zwischen -90 und 90 liegen.", "error");
     if (!Number.isFinite(lng) || lng < -180 || lng > 180)
@@ -285,6 +305,11 @@ export function KillFormModal({ open, onClose, initial, coords, onSubmit }) {
       sex: form.sex,
       age: form.age,
       weight_kg: weight === null ? null : Number(weight.toFixed(1)),
+      weapon_id: weapon?.id || "",
+      weapon_name: weapon?.data?.name || "",
+      caliber: weapon?.data?.caliber || "",
+      hunter: form.hunter.trim(),
+      distance_m: distance === null ? null : Math.round(distance),
       hunted_at: hunted,
       note: form.note.trim(),
       lat: Number(lat.toFixed(6)),
@@ -348,6 +373,44 @@ export function KillFormModal({ open, onClose, initial, coords, onSubmit }) {
               value={form.weight_kg}
               onChange={updateField(setForm, "weight_kg")}
               placeholder="z. B. 18,5"
+            />
+          </Field>
+        </div>
+        <Field label="Waffe">
+          <select value={form.weapon_id} onChange={updateField(setForm, "weapon_id")}>
+            <option value="">— keine Waffe erfasst —</option>
+            {weapons.map((weapon) => (
+              <option key={weapon.id} value={weapon.id}>
+                {weapon.data?.name}
+                {weapon.data?.caliber ? ` (${weapon.data.caliber})` : ""}
+                {weapon.data?.weapon_type ? ` · ${weapon.data.weapon_type}` : ""}
+              </option>
+            ))}
+          </select>
+        </Field>
+        {!weapons.length ? (
+          <p className="form-hint-box">
+            Noch keine Waffe angelegt – unter <strong>Mehr → Waffen</strong> kannst du Büchsen,
+            Flinten und Kaliber pflegen.
+          </p>
+        ) : null}
+        <div className="form-row-2">
+          <Field label="Schütze (optional)">
+            <input
+              type="text"
+              value={form.hunter}
+              onChange={updateField(setForm, "hunter")}
+              maxLength={60}
+              placeholder="z. B. Max Jäger"
+            />
+          </Field>
+          <Field label="Entfernung in m (optional)">
+            <input
+              type="text"
+              inputMode="decimal"
+              value={form.distance_m}
+              onChange={updateField(setForm, "distance_m")}
+              placeholder="z. B. 80"
             />
           </Field>
         </div>
@@ -627,6 +690,338 @@ export function TaskFormModal({ open, onClose, initial, onSubmit }) {
           <input type="checkbox" checked={form.done} onChange={updateField(setForm, "done")} />
           <span>Bereits erledigt</span>
         </label>
+      </form>
+    </Modal>
+  );
+}
+
+
+export function WeaponFormModal({ open, onClose, initial, onSubmit }) {
+  const { toast } = useApp();
+  const [form, setForm] = useInitialForm(open, () => ({
+    name: initial?.data?.name || "",
+    weapon_type: initial?.data?.weapon_type || "Büchse",
+    caliber: initial?.data?.caliber || "",
+    serial: initial?.data?.serial || "",
+    optic: initial?.data?.optic || "",
+    notes: initial?.data?.notes || "",
+  }));
+
+  const submit = (event) => {
+    event.preventDefault();
+    const name = form.name.trim();
+    if (!name) return toast("Bitte einen Namen für die Waffe angeben.", "error");
+    if (name.length > 80) return toast("Name ist zu lang (max. 80 Zeichen).", "error");
+    onSubmit({
+      name,
+      weapon_type: form.weapon_type || "Büchse",
+      caliber: form.caliber.trim(),
+      serial: form.serial.trim(),
+      optic: form.optic.trim(),
+      notes: form.notes.trim(),
+    });
+    onClose();
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={initial ? "Waffe bearbeiten" : "Neue Waffe"}
+      subtitle="Büchse, Flinte, Kaliber und Optik für die Abschussdokumentation"
+      footer={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Abbrechen
+          </button>
+          <button type="submit" form="weapon-form" className="btn btn-primary">
+            Speichern
+          </button>
+        </>
+      }
+    >
+      <form id="weapon-form" className="form-grid" onSubmit={submit}>
+        <div className="form-row-2">
+          <Field label="Name">
+            <input
+              type="text"
+              value={form.name}
+              onChange={updateField(setForm, "name")}
+              placeholder="z. B. Büchse .308"
+              maxLength={80}
+              required
+            />
+          </Field>
+          <Field label="Art">
+            <select value={form.weapon_type} onChange={updateField(setForm, "weapon_type")}>
+              {WEAPON_TYPES.map((type) => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ))}
+            </select>
+          </Field>
+        </div>
+        <div className="form-row-2">
+          <Field label="Kaliber">
+            <input
+              type="text"
+              value={form.caliber}
+              onChange={updateField(setForm, "caliber")}
+              placeholder="z. B. .308 Win"
+              maxLength={40}
+            />
+          </Field>
+          <Field label="Optik (optional)">
+            <input
+              type="text"
+              value={form.optic}
+              onChange={updateField(setForm, "optic")}
+              placeholder="z. B. 2,5–10×50"
+              maxLength={80}
+            />
+          </Field>
+        </div>
+        <Field label="Seriennummer (optional)">
+          <input
+            type="text"
+            value={form.serial}
+            onChange={updateField(setForm, "serial")}
+            placeholder="Nur falls gewünscht"
+            maxLength={60}
+          />
+        </Field>
+        <Field label="Notizen (optional)">
+          <textarea
+            rows={2}
+            value={form.notes}
+            onChange={updateField(setForm, "notes")}
+            placeholder="Munition, Einschießen, Besonderheiten …"
+            maxLength={500}
+          />
+        </Field>
+      </form>
+    </Modal>
+  );
+}
+
+export function DiaryFormModal({ open, onClose, initial, onSubmit }) {
+  const { items, user, weather, toast } = useApp();
+  const markers = useMemo(
+    () =>
+      Object.values(items)
+        .filter((i) => !i.deleted && i.kind === "marker")
+        .sort((a, b) => String(a.data?.name || "").localeCompare(String(b.data?.name || ""), "de")),
+    [items]
+  );
+  const [form, setForm] = useInitialForm(open, () => ({
+    hunt_type: initial?.data?.hunt_type || "ansitz",
+    occurred_at: initial?.data?.occurred_at
+      ? toLocalInput(new Date(initial.data.occurred_at))
+      : toLocalInput(new Date()),
+    end_at: initial?.data?.end_at ? toLocalInput(new Date(initial.data.end_at)) : "",
+    marker_id: initial?.data?.marker_id || "",
+    place: initial?.data?.place || "",
+    hunter: initial?.data?.hunter || user?.display_name || "",
+    weather: initial?.data?.weather || "",
+    temperature_c: initial?.data?.temperature_c ?? "",
+    wind: initial?.data?.wind || "",
+    observation: initial?.data?.observation || "",
+    harvest: initial?.data?.harvest || "",
+    notes: initial?.data?.notes || "",
+    ...(initial ? {} : {}),
+  }));
+
+  const applyCurrentWeather = () => {
+    if (!weather) return toast("Noch kein Wetterstand geladen – bitte online öffnen.", "info");
+    const info = weatherInfo(weather.code);
+    setForm((prev) => ({
+      ...prev,
+      weather: info.label,
+      temperature_c:
+        weather.temp !== undefined && weather.temp !== null ? Math.round(Number(weather.temp)) : prev.temperature_c,
+      wind:
+        weather.wind !== undefined && weather.wind !== null
+          ? `${Math.round(Number(weather.wind))} km/h ${windDirection(weather.wind_dir)}`.trim()
+          : prev.wind,
+    }));
+  };
+
+  const submit = (event) => {
+    event.preventDefault();
+    const occurred = fromLocalInput(form.occurred_at);
+    const ended = form.end_at ? fromLocalInput(form.end_at) : null;
+    if (!occurred) return toast("Bitte Datum und Beginn angeben.", "error");
+    if (form.end_at && !ended) return toast("Bitte ein gültiges Ende angeben.", "error");
+    if (ended && ended <= occurred) return toast("Das Ende muss nach dem Beginn liegen.", "error");
+    const tempRaw = String(form.temperature_c ?? "").replace(",", ".").trim();
+    const temperature = tempRaw === "" ? null : Number(tempRaw);
+    if (temperature !== null && (!Number.isFinite(temperature) || temperature < -50 || temperature > 60))
+      return toast("Temperatur muss zwischen -50 und 60 °C liegen.", "error");
+    const marker = markers.find((m) => m.id === form.marker_id) || null;
+    const place = form.place.trim();
+    if (!place && !marker) return toast("Bitte Einrichtung wählen oder einen Ort angeben.", "error");
+    onSubmit({
+      hunt_type: form.hunt_type,
+      occurred_at: occurred,
+      end_at: ended,
+      marker_id: marker?.id || "",
+      marker_name: marker?.data?.name || "",
+      place: place || marker?.data?.name || "",
+      hunter: form.hunter.trim(),
+      weather: form.weather.trim(),
+      temperature_c: temperature === null ? null : Number(temperature.toFixed(1)),
+      wind: form.wind.trim(),
+      observation: form.observation.trim(),
+      harvest: form.harvest.trim(),
+      notes: form.notes.trim(),
+    });
+    onClose();
+  };
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={initial ? "Tagebucheintrag bearbeiten" : "Neuer Tagebucheintrag"}
+      subtitle="Ansitz, Pirsch oder Jagderlebnis mit Anblick, Wetter und Abschuss"
+      footer={
+        <>
+          <button type="button" className="btn btn-ghost" onClick={onClose}>
+            Abbrechen
+          </button>
+          <button type="submit" form="diary-form" className="btn btn-primary">
+            Speichern
+          </button>
+        </>
+      }
+    >
+      <form id="diary-form" className="form-grid" onSubmit={submit}>
+        <div className="form-row-2">
+          <Field label="Jagdart">
+            <select value={form.hunt_type} onChange={updateField(setForm, "hunt_type")}>
+              {Object.entries(DIARY_HUNT_TYPES).map(([key, def]) => (
+                <option key={key} value={key}>
+                  {def.emoji} {def.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Beginn">
+            <input
+              type="datetime-local"
+              value={form.occurred_at}
+              onChange={updateField(setForm, "occurred_at")}
+              required
+            />
+          </Field>
+        </div>
+        <div className="form-row-2">
+          <Field label="Ende (optional)">
+            <input
+              type="datetime-local"
+              value={form.end_at}
+              onChange={updateField(setForm, "end_at")}
+            />
+          </Field>
+          <Field label="Jäger / Begleitung">
+            <input
+              type="text"
+              value={form.hunter}
+              onChange={updateField(setForm, "hunter")}
+              maxLength={80}
+              placeholder="z. B. Max Jäger"
+            />
+          </Field>
+        </div>
+        <div className="form-row-2">
+          <Field label="Einrichtung (optional)">
+            <select value={form.marker_id} onChange={updateField(setForm, "marker_id")}>
+              <option value="">— freie Ortsangabe —</option>
+              {markers.map((marker) => (
+                <option key={marker.id} value={marker.id}>
+                  {marker.data?.name || "Einrichtung"}
+                </option>
+              ))}
+            </select>
+          </Field>
+          <Field label="Ort / Revierteil">
+            <input
+              type="text"
+              value={form.place}
+              onChange={updateField(setForm, "place")}
+              maxLength={100}
+              placeholder="z. B. Waldwiese am Bach"
+            />
+          </Field>
+        </div>
+        <div className="form-row-2">
+          <Field label="Wetter">
+            <input
+              type="text"
+              list="rc-weather-presets"
+              value={form.weather}
+              onChange={updateField(setForm, "weather")}
+              maxLength={60}
+              placeholder="z. B. Bewölkt"
+            />
+            <datalist id="rc-weather-presets">
+              {DIARY_WEATHER_PRESETS.map((preset) => (
+                <option key={preset} value={preset} />
+              ))}
+            </datalist>
+          </Field>
+          <Field label="Temperatur (°C)">
+            <input
+              type="text"
+              inputMode="decimal"
+              value={form.temperature_c}
+              onChange={updateField(setForm, "temperature_c")}
+              placeholder="z. B. 4"
+            />
+          </Field>
+        </div>
+        <Field label="Wind (optional)">
+          <input
+            type="text"
+            value={form.wind}
+            onChange={updateField(setForm, "wind")}
+            maxLength={60}
+            placeholder="z. B. NW 3, leicht"
+          />
+        </Field>
+        <div className="diary-weather-row">
+          <button type="button" className="btn btn-small btn-secondary" onClick={applyCurrentWeather}>
+            🌤️ Aktuelles Revierwetter übernehmen
+          </button>
+        </div>
+        <Field label="Anblick / Beobachtungen">
+          <textarea
+            rows={3}
+            value={form.observation}
+            onChange={updateField(setForm, "observation")}
+            placeholder="Was hast du gesehen? Wildart, Stückzahl, Verhalten, Wechsel …"
+            maxLength={2000}
+          />
+        </Field>
+        <Field label="Abschuss / Strecke (optional)">
+          <textarea
+            rows={2}
+            value={form.harvest}
+            onChange={updateField(setForm, "harvest")}
+            placeholder="Wildart, Schussentfernung, Fluchtstrecke, Waffe …"
+            maxLength={1200}
+          />
+        </Field>
+        <Field label="Notizen / Besonderheiten (optional)">
+          <textarea
+            rows={2}
+            value={form.notes}
+            onChange={updateField(setForm, "notes")}
+            placeholder="Stimmung, Wetterwechsel, Revierarbeiten, Hinweise für morgen …"
+            maxLength={1200}
+          />
+        </Field>
       </form>
     </Modal>
   );

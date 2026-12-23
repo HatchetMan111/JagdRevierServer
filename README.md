@@ -6,10 +6,11 @@
 [![PWA](https://img.shields.io/badge/PWA-offline--fähig-173d2b)](#offline-karten--pwa)
 
 Ein selbst gehostetes **Revier-Cockpit** für Jägerinnen und Jäger: Revierkarte mit
-Offline-Karten, Einrichtungen (Kanzeln, Sitze, Kameras, Fallen, Kirrungen), Sichtungen,
-Streckenliste mit CSV-Export, Ansitzplanung, Aufgaben und Team-Verwaltung. Als
+Offline-Karten, Standort- und Umkreis-Einrichtung, Jagdtagebuch, Waffenverwaltung,
+Abschussdokumentation, Sichtungen, Ansitzplanung, Aufgaben und Team-Verwaltung. Als
 datenschutzfreundliche, eigene Alternative zu kommerziellen Jagd-Apps wie MyHunt oder
-Jagdgefährte – die Daten bleiben auf dem eigenen Proxmox-Server.
+Jagdgefährte – die Daten bleiben auf dem eigenen Proxmox-Server, die PWA läuft komplett
+offline.
 
 ![RevierCockpit Vorschau](docs/preview.png)
 
@@ -17,9 +18,21 @@ Jagdgefährte – die Daten bleiben auf dem eigenen Proxmox-Server.
 
 ## ✨ Funktionen
 
+- **Einrichtung mit Standort & Umkreis**: Beim ersten Start Ort/PLZ suchen (Open-Meteo-
+  Geocoding), Browser-Standort verwenden oder Koordinaten eingeben und den Revierradius
+  festlegen. Die Karte startet direkt am Standort und zeichnet die Reviergrenze als
+  48-Punkte-Umkreis ein. Radius, Standortname und Kreis lassen sich in den Einstellungen
+  jederzeit anpassen.
 - **Revierkarte** (Leaflet) mit OSM Standard oder OpenTopoMap, Reviergrenze zeichnen,
   Kanzeln/Sitze/Wildkameras/Fallen/Kirrungen/Futterstellen als Marker, Sichtungen und
   Strecke direkt auf der Karte verorten.
+- **Jagdtagebuch**: Chronologische Einträge nach Monat gruppiert mit Jagdart (Ansitz,
+  Pirsch, Drückjagd, Gesellschaftsjagd, Revierarbeit), Zeitraum, Einrichtung/Ort, Jäger,
+  Wetter/Temperatur/Wind (aktuelles Revierwetter per Klick übernehmen), Anblick,
+  Abschuss/Strecke und Notizen. Suche, Statistik, CSV-Export und Druckansicht.
+- **Waffen & Abschüsse**: Waffenverwaltung (Art, Kaliber, Optik, Seriennummer, Notizen,
+  Abschusszähler). Beim Streckeneintrag werden Waffe, Kaliber, Schütze und Entfernung
+  erfasst; die CSV-Streckenliste exportiert alles mit.
 - **Offline-Karten**: Kartenkacheln für einen Ausschnitt und Zoombereich (bis 1.500 Kacheln
   pro Vorgang) in der **IndexedDB** des Browsers speichern – inklusive Fortschritt, Abbruch,
   Cache-Statistik und Leeren. Offline werden bereits geladene Kacheln weiter angezeigt.
@@ -33,8 +46,11 @@ Jagdgefährte – die Daten bleiben auf dem eigenen Proxmox-Server.
 - **Wetter & Mond**: Wetterdaten von Open-Meteo und lokale Mondberechnung für den
   Kartenmittelpunkt (online; offline wird der letzte Stand angezeigt).
 - **Team**: Admin- und Jäger-Konten, Gast-Leserecht, Benutzerverwaltung in der UI.
-- **PWA**: installierbar, App-Icons, Service Worker, responsive Desktop- und
-  Mobile-Ansicht (Seitenleiste bzw. Bottom-Navigation), bedienbar ab 320 px Breite.
+- **Echte Offline-PWA**: Eigener HTTPS-Dienst im Container für Service Worker, App-
+  Installation und GPS; der Service Worker cached die komplette App-Shell **inklusive aller
+  gehashten JS/CSS-Assets** bereits beim ersten Besuch. App, Tagebuch, Karte, Offline-
+  Kacheln und Outbox funktionieren danach vollständig ohne Netz. Responsive Desktop- und
+  Mobile-Ansicht (Seitenleiste bzw. Bottom-Navigation „Mehr“), bedienbar ab 320 px.
 
 ## 🚀 Schnellstart (Proxmox VE)
 
@@ -51,8 +67,9 @@ bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com
 ```
 
 Das Script legt einen unprivilegierten Debian-13-LXC (Fallback Debian 12) an, installiert
-Python/Node-Abhängigkeiten, baut das React-Frontend, richtet den systemd-Service
-`reviercockpit` als Systembenutzer ein und prüft `/health` sowie die Erreichbarkeit vom Host.
+Python/Node-Abhängigkeiten, baut das React-Frontend, richtet die systemd-Services
+`reviercockpit` (HTTP) und `reviercockpit-https` (HTTPS mit selbstsigniertem Zertifikat)
+als Systembenutzer ein und prüft beide Health-Endpunkte sowie die Erreichbarkeit vom Host.
 
 | Ressource | Standard |
 | --- | --- |
@@ -62,13 +79,16 @@ Python/Node-Abhängigkeiten, baut das React-Frontend, richtet den systemd-Servic
 | Disk | 8 GB |
 | Storage | automatisch: Thin-Pool (`lvmthin`/`zfspool`/`btrfs`) mit 25 % bzw. min. 5 GB Reserve + Disk; sonst `dir`/`lvm`; sonst Abbruch vor `pct create` |
 | Netzwerk | DHCP über `vmbr0` (optional statisch per `--ip`/`--gateway`) |
-| Port | `8801` (änderbar per `--port`) |
+| Port HTTP | `8801` (änderbar per `--port`) |
+| Port HTTPS/PWA | `8443` (änderbar per `--https-port`, selbstsigniertes Zertifikat) |
 | Container | unprivilegiert, `nesting=1,keyctl=1`, `onboot=1` |
 
-Nach der Installation zeigt die Zusammenfassung die URL `http://<CT-IP>:8801`. Beim ersten
-Aufruf werden **Admin-Konto, Reviername und Passwort** angelegt – es gibt keine
-Standard-Zugangsdaten. Weitere Jäger/Guests können unter **Einstellungen → Benutzer**
-angelegt werden.
+Nach der Installation zeigt die Zusammenfassung beide URLs:
+`https://<CT-IP>:8443` für die **komplette Offline-PWA** (Zertifikatswarnung einmal
+akzeptieren) und `http://<CT-IP>:8801` als LAN-Zugang ohne Zertifikatswarnung. Beim ersten
+Aufruf werden **Admin-Konto, Reviername, Standort/Umkreis und Passwort** festgelegt – es
+gibt keine Standard-Zugangsdaten. Weitere Jäger/Guests können unter **Einstellungen →
+Benutzer** angelegt werden.
 
 ### Optionen (Auswahl)
 
@@ -79,6 +99,7 @@ angelegt werden.
 --cores N / --memory MB / --swap MB
 --ip CIDR / --gateway GW
 --port PORT         Web-Port (Default: 8801, min. 1024)
+--https-port PORT   HTTPS-Port für PWA/Offline/GPS (Default: 8443, min. 1024)
 --sshkey PFAD|URL   SSH-Public-Key für root im Container
 --privileged        Privileged Container (nicht empfohlen)
 --force             Vorhandenen CT gleichen Hostnamens löschen und neu anlegen
@@ -86,7 +107,7 @@ angelegt werden.
 ```
 
 Umgebungsvariablen: `CTID CPU RAM DISK SWAP UNPRIV BRIDGE STATIC_IP GATEWAY STORAGE
-CT_PASSWORD SSHKEY PORT TZ_NAME SOURCE_TARBALL_URL TEMPLATE_STORAGE`.
+CT_PASSWORD SSHKEY PORT HTTPS_PORT TZ_NAME SOURCE_TARBALL_URL TEMPLATE_STORAGE`.
 
 ## 🔄 Betrieb
 
@@ -105,29 +126,39 @@ bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com
 
 - **Daten**: `/var/lib/reviercockpit/reviercockpit.db` (SQLite, WAL) im Container.
 - **App**: `/opt/reviercockpit` (virtuelle Python-Umgebung + gebautes Frontend).
-- **Logs**: `pct exec <CTID> -- journalctl -u reviercockpit -f`
+- **Logs**: `pct exec <CTID> -- journalctl -u reviercockpit -f` bzw.
+  `pct exec <CTID> -- journalctl -u reviercockpit-https -f`
 - **Backup**: für ein konsistentes Backup den Container vorher stoppen oder
   `sqlite3 /var/lib/reviercockpit/reviercockpit.db ".backup ..."` nutzen und die Datei
   sichern; Proxmox-Backup des CTs (z. B. PBS) ist der einfachste Weg.
 
 ## 📴 Offline-Karten & PWA
 
-- **Service Worker, PWA-Installation und Standortbestimmung (GPS)** benötigen einen
-  **Secure Context**: HTTPS oder `localhost`. Im LAN per `http://<IP>:8801` funktionieren
-  die App, die lokale IndexedDB-Datenspeicherung und der Offline-Datenabgleich, aber
-  **nicht** der Service-Worker-Start bzw. die PWA-Installation. Für vollständiges Offline
-  mit App-Installation einen Reverse Proxy mit TLS davorschalten (z. B. Caddy/nginx) oder
-  per SSH-Tunnel/`localhost` testen. `RC_COOKIE_SECURE=1` in
-  `/opt/reviercockpit/.env.runtime` aktivieren, sobald HTTPS läuft.
-- **Offline-Karten**: Auf der Karte → Zahnrad/Panel → *Offline-Karten* → Zoombereich
-  wählen und *Ausschnitt speichern*. Die Kacheln landen im Browser-Cache (IndexedDB) und
-  sind danach auch offline sichtbar. Das ist **pro Browser/Gerät** getrennt.
-- **Offline-Daten**: Neue Sichtungen, Aufgaben, Ansitze usw. werden lokal in IndexedDB
-  gespeichert und beim nächsten Online-Kontakt automatisch nachsynchronisiert.
+- **HTTPS ist eingebaut**: Der Installer startet zusätzlich zu HTTP (`8801`) einen
+  HTTPS-Dienst auf Port `8443` mit selbstsigniertem Zertifikat (SAN = CT-IP,
+  `reviercockpit`, `localhost`). Beim ersten Aufruf von `https://<CT-IP>:8443` im Browser
+  die Zertifikatswarnung einmal bestätigen (oder das Zertifikat aus
+  `/etc/ssl/reviercockpit/reviercockpit.crt` in den Geräte-Truststore importieren).
+  Danach stehen **Service Worker, PWA-Installation, Offline-Start und GPS** zur Verfügung.
+  Cookies werden über HTTPS automatisch mit `Secure` gesetzt.
+- **Echte Offline-PWA**: Der Service Worker cached beim Installieren `/index.html` und
+  alle gehashten JS/CSS-Assets aus dem Build – die App startet also schon nach dem ersten
+  Besuch offline. API-Aufrufe werden nie gecacht; Daten liegen in IndexedDB und werden
+  beim nächsten Online-Kontakt synchronisiert.
+- **LAN-HTTP (`8801`)**: Die App, IndexedDB-Daten, Offline-Karten und der Datenabgleich
+  funktionieren auch ohne Zertifikatswarnung; nur Service Worker/PWA-Installation/GPS
+  benötigen den Secure Context von HTTPS (oder `localhost`).
+- **Offline-Karten**: Auf der Karte → Panel 🗺️ → *Offline-Karten* → Zoombereich wählen
+  und *Ausschnitt speichern*. Die Kacheln landen im Browser-Cache (IndexedDB) und sind
+  danach auch offline sichtbar. Das ist **pro Browser/Gerät** getrennt.
+- **Offline-Daten**: Tagebucheinträge, Sichtungen, Abschüsse, Waffen, Aufgaben, Ansitze
+  usw. werden lokal in IndexedDB gespeichert und beim nächsten Online-Kontakt automatisch
+  nachsynchronisiert.
 - **Tile-Quellen**: OpenStreetMap Standard und OpenTopoMap. Bitte deren Nutzungsregeln
   beachten (kein massenhaftes Scraping); für intensive Offline-Nutzung eigenen Tile-Server
   oder professionellen Anbieter konfigurieren. Karten-Daten © OpenStreetMap-Mitwirkende
   (ODbL), OpenTopoMap (CC-BY-SA). Wetterdaten: [Open-Meteo](https://open-meteo.com/).
+  Ortssuche: Open-Meteo Geocoding.
 
 ## 🧪 Tests & Entwicklung
 
@@ -145,9 +176,10 @@ cd frontend && npm ci && npm run build
 python3 harness/ui_check.py --base-url http://127.0.0.1:8801 --out-dir harness/screenshots
 ```
 
-Getestet: 13 pytest-Tests, 230 Assertions im Installer-Harness, 533 Playwright-Checks
-(Layout 320–1920 px, CRUD, CSV, PWA-Manifest/Icons/Service Worker, Offline-Reload,
-Offline-Outbox-Sync). Details und Live-Test-Ergebnisse: siehe unten.
+Getestet: 19 pytest-Tests, 248 Assertions im Installer-Harness, 778 Playwright-Checks
+(Layout 320–1920 px inkl. Tagebuch/Waffen/Mehr, Setup-Ortssuche + Umkreis, CRUD, CSV,
+PWA-Manifest/Icons/Service Worker inkl. Asset-Precache, Offline-Reload, Offline-Outbox-Sync).
+Details und Live-Test-Ergebnisse: siehe unten.
 
 ## 📁 Projektstruktur
 
@@ -155,7 +187,7 @@ Offline-Outbox-Sync). Details und Live-Test-Ergebnisse: siehe unten.
 app/                   FastAPI-Backend (Auth, Sync, SQLite, PWA-Auslieferung)
 frontend/              React 18 + Vite 5 + Leaflet + idb
 frontend/public/       manifest.webmanifest, sw.js, Icons
-deploy/                systemd-Unit
+deploy/                systemd-Units (HTTP + HTTPS/PWA)
 install/reviercockpit.sh   Proxmox-One-Liner-Installer
 harness/               Mock-Installer-Harness + Playwright-UI-Check
 tests/                 pytest-Backend-Tests

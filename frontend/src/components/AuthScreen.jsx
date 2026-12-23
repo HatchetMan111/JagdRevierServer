@@ -1,12 +1,14 @@
 import React, { useState } from "react";
 
+import { api } from "../api";
+import { parseCoord } from "../constants";
 import { useApp } from "../store";
 
 const FEATURES = [
-  ["🗺️", "Offline-Revierkarte", "Kanzeln, Hochsitze, Kameras, Fallen und Grenzen – auch ohne Netz."],
+  ["🗺️", "Offline-Revierkarte", "Standort, Umkreis und Reviergrenze sofort startklar – auch ohne Netz."],
+  ["📖", "Jagdtagebuch & Waffen", "Ansitze, Anblick, Wetter und Abschüsse mit Waffe dokumentieren."],
   ["👁️", "Sichtungen & Strecke", "Beobachtungen, Abschüsse und CSV-Streckenliste an einem Ort."],
-  ["📅", "Ansitz & Aufgaben", "Zeitfenster reservieren und Revierarbeit im Team organisieren."],
-  ["📶", "Self-hosted & synchron", "Alle Daten auf deinem Server; Änderungen werden offline vorgemerkt."],
+  ["📶", "Self-hosted & offline", "Alle Daten auf deinem Server; PWA funktioniert komplett offline."],
 ];
 
 export default function AuthScreen() {
@@ -17,6 +19,18 @@ export default function AuthScreen() {
     display_name: "",
     password: "",
     revier_name: "Mein Revier",
+    center_lat: "",
+    center_lng: "",
+    radius_km: "2",
+    location_name: "",
+  });
+  const [geo, setGeo] = useState({
+    query: "",
+    results: [],
+    searching: false,
+    locating: false,
+    error: "",
+    notice: "",
   });
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -26,6 +40,88 @@ export default function AuthScreen() {
   }, [setupRequired]);
 
   const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));
+  const setCoord = (key) => (event) =>
+    setForm((prev) => ({ ...prev, [key]: event.target.value, location_name: "" }));
+
+  const searchPlace = async () => {
+    const q = geo.query.trim();
+    if (q.length < 2) {
+      setGeo((prev) => ({ ...prev, error: "Bitte mindestens 2 Zeichen für Ort oder PLZ eingeben.", results: [] }));
+      return;
+    }
+    setGeo((prev) => ({ ...prev, searching: true, error: "", notice: "", results: [] }));
+    try {
+      const res = await api.get(`/api/geo/search?q=${encodeURIComponent(q)}`);
+      const results = res?.results || [];
+      setGeo((prev) => ({
+        ...prev,
+        searching: false,
+        results,
+        error: results.length ? "" : "Kein Ort gefunden – bitte Schreibweise prüfen oder Koordinaten eingeben.",
+      }));
+    } catch (err) {
+      setGeo((prev) => ({
+        ...prev,
+        searching: false,
+        results: [],
+        error: err.message || "Ortssuche fehlgeschlagen.",
+      }));
+    }
+  };
+
+  const choosePlace = (place) => {
+    setForm((prev) => ({
+      ...prev,
+      center_lat: Number(place.latitude).toFixed(6),
+      center_lng: Number(place.longitude).toFixed(6),
+      location_name: place.label,
+    }));
+    setGeo((prev) => ({
+      ...prev,
+      results: [],
+      notice: `Standort übernommen: ${place.label}`,
+      error: "",
+    }));
+  };
+
+  const useMyLocation = () => {
+    if (!navigator.geolocation) {
+      setGeo((prev) => ({ ...prev, error: "Standortbestimmung wird von diesem Browser nicht unterstützt." }));
+      return;
+    }
+    if (!window.isSecureContext) {
+      setGeo((prev) => ({
+        ...prev,
+        error:
+          "Standortzugriff braucht HTTPS (z. B. https://…:8443) oder localhost. Bitte Ort suchen oder Koordinaten eingeben.",
+      }));
+      return;
+    }
+    setGeo((prev) => ({ ...prev, locating: true, error: "", notice: "" }));
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setForm((prev) => ({
+          ...prev,
+          center_lat: position.coords.latitude.toFixed(6),
+          center_lng: position.coords.longitude.toFixed(6),
+          location_name: "Mein Standort",
+        }));
+        setGeo((prev) => ({
+          ...prev,
+          locating: false,
+          results: [],
+          notice: "Standort übernommen – Karte startet dort.",
+        }));
+      },
+      (err) => {
+        let message = "Standort konnte nicht ermittelt werden.";
+        if (err.code === 1) message = "Standortzugriff wurde abgelehnt – bitte Ort suchen oder Koordinaten eingeben.";
+        if (err.code === 3) message = "Standortbestimmung hat zu lange gedauert.";
+        setGeo((prev) => ({ ...prev, locating: false, error: message }));
+      },
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 }
+    );
+  };
 
   const submit = async (event) => {
     event.preventDefault();
@@ -39,17 +135,42 @@ export default function AuthScreen() {
       setError("Passwort muss mindestens 8 Zeichen lang sein.");
       return;
     }
+    let payload;
+    if (mode === "setup") {
+      const lat = parseCoord(form.center_lat);
+      const lng = parseCoord(form.center_lng);
+      const radius = parseCoord(String(form.radius_km).replace(",", "."));
+      if (!Number.isFinite(lat) || lat < -90 || lat > 90) {
+        setError("Bitte Revierstandort festlegen: Ort suchen, Standort verwenden oder Breitengrad eingeben.");
+        return;
+      }
+      if (!Number.isFinite(lng) || lng < -180 || lng > 180) {
+        setError("Bitte einen gültigen Längengrad zwischen -180 und 180 eingeben.");
+        return;
+      }
+      if (!Number.isFinite(radius) || radius < 0.2 || radius > 50) {
+        setError("Revierradius muss zwischen 0,2 und 50 km liegen.");
+        return;
+      }
+      payload = {
+        username: form.username.trim(),
+        display_name: form.display_name.trim() || form.username.trim(),
+        password: form.password,
+        revier_name: form.revier_name.trim() || "Mein Revier",
+        center_lat: Number(lat.toFixed(6)),
+        center_lng: Number(lng.toFixed(6)),
+        radius_km: Number(radius.toFixed(2)),
+        location_name: (form.location_name || form.revier_name || "").trim().slice(0, 120),
+      };
+    } else {
+      payload = { username: form.username.trim(), password: form.password };
+    }
     setBusy(true);
     try {
       if (mode === "setup") {
-        await register({
-          username: form.username.trim(),
-          display_name: form.display_name.trim() || form.username.trim(),
-          password: form.password,
-          revier_name: form.revier_name.trim() || "Mein Revier",
-        });
+        await register(payload);
       } else {
-        await login({ username: form.username.trim(), password: form.password });
+        await login(payload);
       }
     } catch (err) {
       setError(err.message || "Anmeldung fehlgeschlagen.");
@@ -70,8 +191,8 @@ export default function AuthScreen() {
         </div>
         <h1>Dein Revier. Immer dabei.</h1>
         <p className="auth-lead">
-          Offline-Karte, Einrichtungen, Beobachtungen, Strecke und Ansitzplanung – self-hosted auf
-          deinem eigenen Server, ohne Cloud-Zwang.
+          Offline-Karte, Jagdtagebuch, Waffen, Einrichtungen, Beobachtungen, Strecke und
+          Ansitzplanung – self-hosted auf deinem eigenen Server, ohne Cloud-Zwang.
         </p>
         <ul className="auth-features">
           {FEATURES.map(([emoji, title, text]) => (
@@ -91,7 +212,7 @@ export default function AuthScreen() {
           <h2>{mode === "setup" ? "Revier einrichten" : "Anmelden"}</h2>
           <p className="auth-card-sub">
             {mode === "setup"
-              ? "Richte das erste Administratorkonto und dein Revier ein."
+              ? "Lege Admin-Konto, Revierstandort und Umkreis fest – die Karte startet direkt dort."
               : "Melde dich mit deinem Revierkonto an."}
           </p>
 
@@ -146,6 +267,120 @@ export default function AuthScreen() {
                     required
                   />
                 </label>
+
+                <div className="setup-location">
+                  <h3>Revierstandort & Umkreis</h3>
+                  <p className="settings-hint">
+                    Die Karte startet am Standort und zeichnet die Reviergrenze als Kreis mit dem
+                    gewählten Radius ein.
+                  </p>
+
+                  <div className="setup-search-row">
+                    <label className="field">
+                      <span className="field-label">Ort oder PLZ</span>
+                      <input
+                        type="text"
+                        value={geo.query}
+                        onChange={(event) =>
+                          setGeo((prev) => ({ ...prev, query: event.target.value, error: "" }))
+                        }
+                        onKeyDown={(event) => {
+                          if (event.key === "Enter") {
+                            event.preventDefault();
+                            searchPlace();
+                          }
+                        }}
+                        placeholder="z. B. 70173 Stuttgart"
+                        maxLength={80}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="btn btn-secondary setup-search-btn"
+                      onClick={searchPlace}
+                      disabled={geo.searching}
+                    >
+                      {geo.searching ? "Suche …" : "Suchen"}
+                    </button>
+                  </div>
+
+                  {geo.results.length ? (
+                    <div className="geo-results" role="listbox" aria-label="Ortsvorschläge">
+                      {geo.results.map((place) => (
+                        <button
+                          key={`${place.latitude}-${place.longitude}-${place.label}`}
+                          type="button"
+                          className="geo-result"
+                          onClick={() => choosePlace(place)}
+                        >
+                          <strong>{place.name}</strong>
+                          <span>
+                            {[place.admin1, place.country].filter(Boolean).join(", ")}
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+
+                  <button
+                    type="button"
+                    className="btn btn-small btn-secondary"
+                    onClick={useMyLocation}
+                    disabled={geo.locating}
+                  >
+                    📍 {geo.locating ? "Ermittle Standort …" : "Meinen Standort verwenden"}
+                  </button>
+                  {geo.error ? <p className="form-warning">{geo.error}</p> : null}
+                  {geo.notice ? <p className="form-success">{geo.notice}</p> : null}
+
+                  <div className="form-row-2">
+                    <label className="field">
+                      <span className="field-label">Breitengrad</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={form.center_lat}
+                        onChange={setCoord("center_lat")}
+                        placeholder="z. B. 48.7758"
+                        required
+                      />
+                    </label>
+                    <label className="field">
+                      <span className="field-label">Längengrad</span>
+                      <input
+                        type="text"
+                        inputMode="decimal"
+                        value={form.center_lng}
+                        onChange={setCoord("center_lng")}
+                        placeholder="z. B. 9.1829"
+                        required
+                      />
+                    </label>
+                  </div>
+                  <div className="form-row-2">
+                    <label className="field">
+                      <span className="field-label">Revierradius (km)</span>
+                      <input
+                        type="number"
+                        min={0.2}
+                        max={50}
+                        step={0.1}
+                        value={form.radius_km}
+                        onChange={set("radius_km")}
+                        required
+                      />
+                    </label>
+                    <div className="field setup-location-summary">
+                      <span className="field-label">Standort</span>
+                      <span className="settings-hint">
+                        {form.location_name ||
+                          (form.center_lat && form.center_lng
+                            ? `${form.center_lat}, ${form.center_lng}`
+                            : "Noch nicht gewählt")}
+                      </span>
+                    </div>
+                  </div>
+                </div>
               </>
             ) : null}
 

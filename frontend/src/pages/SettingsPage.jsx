@@ -38,6 +38,8 @@ export default function SettingsPage() {
     center_lng: revier?.center_lng ?? "",
     zoom: revier?.zoom ?? 12,
     tile_layer: revier?.tile_layer || "osm",
+    radius_km: revier?.radius_km ?? 2,
+    location_name: revier?.location_name || "",
   }));
   const [stats, setStats] = useState({ count: 0, bytes: 0 });
   const [confirm, setConfirm] = useState(null);
@@ -58,6 +60,8 @@ export default function SettingsPage() {
       center_lng: revier.center_lng ?? "",
       zoom: revier.zoom ?? 12,
       tile_layer: revier.tile_layer || "osm",
+      radius_km: revier.radius_km ?? 2,
+      location_name: revier.location_name || "",
     });
   }, [revier?.updated_at]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -82,6 +86,7 @@ export default function SettingsPage() {
     const lat = parseCoord(form.center_lat);
     const lng = parseCoord(form.center_lng);
     const zoom = Number(form.zoom);
+    const radius = parseCoord(String(form.radius_km ?? "").replace(",", "."));
     if (!name) return toast("Bitte einen Reviernamen angeben.", "error");
     if (!Number.isFinite(lat) || lat < -90 || lat > 90)
       return toast("Breitengrad muss zwischen -90 und 90 liegen.", "error");
@@ -89,12 +94,16 @@ export default function SettingsPage() {
       return toast("Längengrad muss zwischen -180 und 180 liegen.", "error");
     if (!Number.isInteger(zoom) || zoom < 3 || zoom > 18)
       return toast("Zoom muss zwischen 3 und 18 liegen.", "error");
+    if (!Number.isFinite(radius) || radius < 0.2 || radius > 50)
+      return toast("Revierradius muss zwischen 0,2 und 50 km liegen.", "error");
     updateRevier({
       name,
       center_lat: Number(lat.toFixed(6)),
       center_lng: Number(lng.toFixed(6)),
       zoom,
       tile_layer: form.tile_layer,
+      radius_km: Number(radius.toFixed(2)),
+      location_name: form.location_name.trim().slice(0, 120),
     });
     toast("Reviereinstellungen gespeichert.", "success");
   };
@@ -186,6 +195,19 @@ export default function SettingsPage() {
                   disabled={isGuest}
                 />
               </Field>
+              <Field label="Revierradius (km)">
+                <input
+                  type="number"
+                  min={0.2}
+                  max={50}
+                  step={0.1}
+                  value={form.radius_km}
+                  onChange={(e) => setForm((prev) => ({ ...prev, radius_km: e.target.value }))}
+                  disabled={isGuest}
+                />
+              </Field>
+            </div>
+            <div className="form-row-2">
               <Field label="Kartenhintergrund">
                 <select
                   value={form.tile_layer}
@@ -198,6 +220,16 @@ export default function SettingsPage() {
                     </option>
                   ))}
                 </select>
+              </Field>
+              <Field label="Standortname">
+                <input
+                  type="text"
+                  value={form.location_name}
+                  onChange={(e) => setForm((prev) => ({ ...prev, location_name: e.target.value }))}
+                  placeholder="z. B. Waldrevier Sonnenberg"
+                  maxLength={120}
+                  disabled={isGuest}
+                />
               </Field>
             </div>
             <p className="settings-hint">
@@ -217,25 +249,56 @@ export default function SettingsPage() {
                 ? `${revier.boundary.length} Punkte gespeichert. Zeichnen oder ändern im Kartenpanel (🗺️).`
                 : "Noch keine Grenze. Auf der Karte im Panel 🗺️ „Grenze zeichnen“ starten."}
             </p>
-            {revier?.boundary?.length >= 3 && !isGuest ? (
-              <button
-                type="button"
-                className="btn btn-small btn-danger-ghost"
-                onClick={() =>
-                  setConfirm({
-                    title: "Reviergrenze löschen?",
-                    message: "Die gespeicherte Reviergrenze wird für alle Nutzer entfernt.",
-                    confirmLabel: "Grenze löschen",
-                    onConfirm: () => {
-                      updateRevier({ boundary: [] });
-                      toast("Reviergrenze gelöscht.", "success");
-                    },
-                  })
-                }
-              >
-                Grenze löschen
-              </button>
-            ) : null}
+            <div className="settings-actions">
+              {!isGuest ? (
+                <button
+                  type="button"
+                  className="btn btn-small btn-secondary"
+                  onClick={() => {
+                    const lat = parseCoord(form.center_lat);
+                    const lng = parseCoord(form.center_lng);
+                    const radius = parseCoord(String(form.radius_km ?? "").replace(",", "."));
+                    if (!Number.isFinite(lat) || !Number.isFinite(lng) || !Number.isFinite(radius)) {
+                      toast("Bitte Mitte und Radius gültig setzen.", "error");
+                      return;
+                    }
+                    const points = 48;
+                    const latDelta = radius / 111.32;
+                    const lngDelta = radius / (111.32 * Math.max(Math.cos((lat * Math.PI) / 180), 0.01));
+                    const boundary = [];
+                    for (let i = 0; i < points; i += 1) {
+                      const angle = (2 * Math.PI * i) / points;
+                      const plat = Math.max(-90, Math.min(90, lat + latDelta * Math.cos(angle)));
+                      const plng = lng + lngDelta * Math.sin(angle);
+                      boundary.push([Number(plat.toFixed(6)), Number(plng.toFixed(6))]);
+                    }
+                    updateRevier({ boundary, radius_km: Number(radius.toFixed(2)) });
+                    toast("Rundes Revier um Standort und Radius gezeichnet.", "success");
+                  }}
+                >
+                  ⭕ Kreis aus Standort & Radius zeichnen
+                </button>
+              ) : null}
+              {revier?.boundary?.length >= 3 && !isGuest ? (
+                <button
+                  type="button"
+                  className="btn btn-small btn-danger-ghost"
+                  onClick={() =>
+                    setConfirm({
+                      title: "Reviergrenze löschen?",
+                      message: "Die gespeicherte Reviergrenze wird für alle Nutzer entfernt.",
+                      confirmLabel: "Grenze löschen",
+                      onConfirm: () => {
+                        updateRevier({ boundary: [] });
+                        toast("Reviergrenze gelöscht.", "success");
+                      },
+                    })
+                  }
+                >
+                  Grenze löschen
+                </button>
+              ) : null}
+            </div>
           </div>
         </section>
 
@@ -275,8 +338,8 @@ export default function SettingsPage() {
           </div>
           <div className={`info-box ${secure ? "info-box--ok" : "info-box--warn"}`}>
             {secure
-              ? "HTTPS/localhost aktiv: Service Worker und PWA-Installation stehen zur Verfügung."
-              : "LAN-HTTP erkannt: Daten funktionieren offline über IndexedDB, aber vollständiger Offline-Start (Service Worker) und GPS brauchen HTTPS bzw. localhost."}
+              ? "HTTPS/localhost aktiv: Service Worker, PWA-Installation, Offline-Start und GPS stehen zur Verfügung."
+              : `LAN-HTTP erkannt: Daten funktionieren offline über IndexedDB, aber vollständiger PWA-Offline-Start (Service Worker) und GPS brauchen HTTPS. Im Installer läuft dafür HTTPS auf Port 8443: https://${typeof window !== "undefined" ? window.location.hostname : "<host>"}:8443 (Zertifikat einmal akzeptieren).`}
           </div>
         </section>
 

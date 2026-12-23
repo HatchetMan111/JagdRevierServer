@@ -1,5 +1,5 @@
-/* RevierCockpit Service Worker – App-Shell offline, API niemals cachen. */
-const CACHE_VERSION = "reviercockpit-v1";
+/* RevierCockpit Service Worker – App-Shell + Assets offline, API niemals cachen. */
+const CACHE_VERSION = "reviercockpit-v2";
 const SHELL = [
   "/",
   "/index.html",
@@ -12,11 +12,32 @@ const SHELL = [
   "/favicon.ico",
 ];
 
+// Beim Installieren index.html laden und alle gehashten Vite-Assets (JS/CSS)
+// mit in den Cache legen – so startet die PWA schon nach dem ersten Besuch offline.
+async function precacheApp() {
+  const cache = await caches.open(CACHE_VERSION);
+  const response = await fetch("/index.html", { cache: "reload" });
+  if (!response.ok) {
+    await cache.addAll(SHELL);
+    return;
+  }
+  const html = await response.clone().text();
+  await cache.put("/index.html", response.clone());
+  await cache.put("/", response);
+  const assets = new Set();
+  const re = /(?:src|href)=["'](\/assets\/[^"']+)["']/g;
+  let match;
+  while ((match = re.exec(html)) !== null) assets.add(match[1]);
+  const staticShell = SHELL.filter((url) => url !== "/" && url !== "/index.html");
+  await Promise.all([
+    ...staticShell.map((url) => cache.add(url)),
+    ...[...assets].map((url) => cache.add(url)),
+  ]);
+}
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
-    caches
-      .open(CACHE_VERSION)
-      .then((cache) => cache.addAll(SHELL))
+    precacheApp()
       .then(() => self.skipWaiting())
   );
 });

@@ -148,10 +148,72 @@ def do_setup(page, base: str):
     page.get_by_label("Benutzername").fill(USERNAME)
     page.get_by_label("Anzeigename").fill("Revierverwalter")
     page.get_by_label("Reviername").fill(REVIER_NAME)
+
+    # Browser-Standort (GPS) im Secure Context von localhost testen.
+    page.context.grant_permissions(["geolocation"])
+    page.context.set_geolocation({"latitude": 52.52, "longitude": 13.405})
+    page.get_by_role("button", name="Meinen Standort verwenden").click()
+    page.wait_for_function(
+        "() => document.querySelector('input[placeholder=\"z. B. 48.7758\"]')?.value === '52.520000'",
+        timeout=10000,
+    )
+    check(
+        "Setup: Browser-Standort übernimmt Koordinaten",
+        page.get_by_label("Breitengrad").input_value() == "52.520000"
+        and page.get_by_label("Längengrad").input_value() == "13.405000",
+        f'{page.get_by_label("Breitengrad").input_value()}/{page.get_by_label("Längengrad").input_value()}',
+    )
+
+    # Ortssuche deterministisch testen (echter Open-Meteo-Aufruf ist im Backend-Test gemockt).
+    page.route(
+        "**/api/geo/search**",
+        lambda route: route.fulfill(
+            status=200,
+            content_type="application/json",
+            body=json.dumps(
+                {
+                    "results": [
+                        {
+                            "name": "Stuttgart",
+                            "admin1": "Baden-Württemberg",
+                            "country": "Deutschland",
+                            "label": "Stuttgart, Baden-Württemberg, Deutschland",
+                            "latitude": 48.7758,
+                            "longitude": 9.1829,
+                        }
+                    ]
+                }
+            ),
+        ),
+    )
+    page.get_by_label("Ort oder PLZ").fill("Stuttgart")
+    page.get_by_role("button", name="Suchen").click()
+    page.wait_for_selector(".geo-result", timeout=10000)
+    page.locator(".geo-result").first.click()
+    check(
+        "Setup: Ortssuche übernimmt Koordinaten",
+        page.get_by_label("Breitengrad").input_value() == "48.775800"
+        and page.get_by_label("Längengrad").input_value() == "9.182900",
+        f'{page.get_by_label("Breitengrad").input_value()}/{page.get_by_label("Längengrad").input_value()}',
+    )
+    page.unroute("**/api/geo/search**")
+    page.get_by_label("Revierradius (km)").fill("3.5")
     page.get_by_label("Passwort").fill(PASSWORD)
     page.get_by_role("button", name="Revier einrichten").click()
     page.wait_for_selector(".app-shell", timeout=20000)
     wait_map(page, require_markers=False)
+    revier = page.evaluate("async () => (await (await fetch('/api/sync')).json()).revier")
+    check(
+        "Setup: Standort, Radius & 48-Punkte-Umkreis gespeichert",
+        abs(revier.get("center_lat", 0) - 48.7758) < 0.001
+        and abs(revier.get("center_lng", 0) - 9.1829) < 0.001
+        and revier.get("radius_km") == 3.5
+        and len(revier.get("boundary", [])) == 48
+        and "Stuttgart" in revier.get("location_name", ""),
+        json.dumps({k: revier.get(k) for k in ("center_lat", "center_lng", "radius_km", "zoom", "location_name")}),
+    )
+    page.wait_for_selector(".leaflet-overlay-pane path", timeout=10000)
+    check("Setup: Reviergrenze direkt auf Karte sichtbar", page.locator(".leaflet-overlay-pane path").count() >= 1)
 
 
 def do_login(page, base: str):
@@ -202,6 +264,8 @@ async () => {
   const m5 = '11111111-1111-4111-8111-111111111105';
   const m6 = '11111111-1111-4111-8111-111111111106';
 
+  const w1 = '77777777-7777-4777-8777-777777777701';
+  const w2 = '77777777-7777-4777-8777-777777777702';
   const items = [
     {id: m1, kind: 'marker', data: {type: 'kanzel', name: 'Alte Eiche', note: 'Zugang über den Forstweg, freie Sicht auf die Lichtung.', lat: 50.8932, lng: 10.7272}, updated_at: past(60)},
     {id: m2, kind: 'marker', data: {type: 'hochsitz', name: 'Buchenhang', note: 'Für Schwarzwild am Morgen.', lat: 50.8958, lng: 10.7314}, updated_at: past(59)},
@@ -209,20 +273,26 @@ async () => {
     {id: m4, kind: 'marker', data: {type: 'wildkamera', name: 'Wechsel am Bach', note: 'Kamera 3 – Batterie 80 %.', lat: 50.8914, lng: 10.7338}, updated_at: past(57)},
     {id: m5, kind: 'marker', data: {type: 'kirrung', name: 'Talweg', note: 'Kirrung mit Salzlecke.', lat: 50.8872, lng: 10.7286}, updated_at: past(56)},
     {id: m6, kind: 'marker', data: {type: 'falle', name: 'Fichtenrand', note: 'Lebendfalle – täglich kontrollieren.', lat: 50.8951, lng: 10.7226}, updated_at: past(55)},
+    {id: w1, kind: 'weapon', data: {name: 'Büchse .308', weapon_type: 'Büchse', caliber: '.308 Win', serial: 'RC-308-01', optic: '2,5–10×50', notes: 'Hauptwaffe für Rehwild und Schwarzwild.'}, updated_at: past(54.8)},
+    {id: w2, kind: 'weapon', data: {name: 'Flinte 12/76', weapon_type: 'Flinte', caliber: '12/76', serial: '', optic: '', notes: 'Für Niederwild und Fuchs.'}, updated_at: past(54.6)},
 
     {id: '22222222-2222-4222-8222-222222222201', kind: 'sighting', data: {species: 'rehwild', count: 3, observed_at: past(125), note: 'Ricke mit zwei Kitzen auf der Wiese.', lat: 50.8936, lng: 10.7291}, updated_at: past(54)},
     {id: '22222222-2222-4222-8222-222222222202', kind: 'sighting', data: {species: 'schwarzwild', count: 5, observed_at: past(1500), note: 'Rotte zieht Richtung Buchenhang.', lat: 50.8902, lng: 10.7321}, updated_at: past(53)},
     {id: '22222222-2222-4222-8222-222222222203', kind: 'sighting', data: {species: 'fuchs', count: 1, observed_at: past(180), note: 'Fuchs am Waldrand.', lat: 50.8921, lng: 10.7254}, updated_at: past(52)},
     {id: '22222222-2222-4222-8222-222222222204', kind: 'sighting', data: {species: 'damwild', count: 2, observed_at: past(3100), note: 'Zwei Tiere auf dem Wechsel.', lat: 50.8865, lng: 10.7262}, updated_at: past(51)},
 
-    {id: '33333333-3333-4333-8333-333333333301', kind: 'kill', data: {species: 'rehwild', sex: 'männlich', age: 'Altier', weight_kg: 18.5, hunted_at: past(7400), note: 'Schuss auf 80 m, Flucht 30 m.', lat: 50.8933, lng: 10.7275}, updated_at: past(50)},
-    {id: '33333333-3333-4333-8333-333333333302', kind: 'kill', data: {species: 'schwarzwild', sex: 'weiblich', age: 'Jungtier', weight_kg: 62.0, hunted_at: past(2900), note: 'Überläufer, 62 kg.', lat: 50.8959, lng: 10.7311}, updated_at: past(49)},
-    {id: '33333333-3333-4333-8333-333333333303', kind: 'kill', data: {species: 'damwild', sex: 'männlich', age: 'Altier', weight_kg: 74.0, hunted_at: past(17300), note: 'Ansitz Waldwiese.', lat: 50.8888, lng: 10.7246}, updated_at: past(48)},
+    {id: '33333333-3333-4333-8333-333333333301', kind: 'kill', data: {species: 'rehwild', sex: 'männlich', age: 'Altier', weight_kg: 18.5, weapon_id: w1, weapon_name: 'Büchse .308', caliber: '.308 Win', hunter: 'Max Jäger', distance_m: 80, hunted_at: past(7400), note: 'Schuss auf 80 m, Flucht 30 m.', lat: 50.8933, lng: 10.7275}, updated_at: past(50)},
+    {id: '33333333-3333-4333-8333-333333333302', kind: 'kill', data: {species: 'schwarzwild', sex: 'weiblich', age: 'Jungtier', weight_kg: 62.0, weapon_id: w1, weapon_name: 'Büchse .308', caliber: '.308 Win', hunter: 'Revierverwalter', distance_m: 55, hunted_at: past(2900), note: 'Überläufer, 62 kg.', lat: 50.8959, lng: 10.7311}, updated_at: past(49)},
+    {id: '33333333-3333-4333-8333-333333333303', kind: 'kill', data: {species: 'damwild', sex: 'männlich', age: 'Altier', weight_kg: 74.0, weapon_id: w1, weapon_name: 'Büchse .308', caliber: '.308 Win', hunter: 'Max Jäger', distance_m: 120, hunted_at: past(17300), note: 'Ansitz Waldwiese.', lat: 50.8888, lng: 10.7246}, updated_at: past(48)},
 
     {id: '44444444-4444-4444-8444-444444444401', kind: 'task', data: {title: 'Kirrung Talweg auffüllen', due_date: dayStr(1), assignee: 'Max Jäger', note: 'Mais und Salzlecke nachfüllen.', done: false}, updated_at: past(47)},
     {id: '44444444-4444-4444-8444-444444444402', kind: 'task', data: {title: 'Kanzel Alte Eiche streichen', due_date: dayStr(5), assignee: 'Revierverwalter', note: 'Holzschutzmittel steht im Geräteschuppen.', done: false}, updated_at: past(46)},
     {id: '44444444-4444-4444-8444-444444444403', kind: 'task', data: {title: 'Wildschaden am Feldrand prüfen', due_date: dayStr(-2), assignee: 'Max Jäger', note: 'Frische Fegestelle gemeldet.', done: false}, updated_at: past(45)},
     {id: '44444444-4444-4444-8444-444444444404', kind: 'task', data: {title: 'Sitzbretter kontrollieren', due_date: dayStr(-5), assignee: 'Revierverwalter', note: 'Erledigt vor der Drückjagd.', done: true}, updated_at: past(44)},
+
+    {id: '88888888-8888-4888-8888-888888888801', kind: 'diary', data: {hunt_type: 'ansitz', occurred_at: past(7250), end_at: past(7120), marker_id: m1, marker_name: 'Alte Eiche', place: 'Alte Eiche', hunter: 'Max Jäger', weather: 'Nebel', temperature_c: 4, wind: 'NW 2, leicht', observation: 'Ricke mit Kitz auf der Lichtung, zog ruhig Richtung Waldrand.', harvest: '', notes: 'Ruhiger Morgen, gute Sicht trotz Nebel.'}, updated_at: past(40)},
+    {id: '88888888-8888-4888-8888-888888888802', kind: 'diary', data: {hunt_type: 'pirsch', occurred_at: past(2900), end_at: past(2840), marker_id: '', marker_name: '', place: 'Buchenhang / Wechsel', hunter: 'Revierverwalter', weather: 'Bewölkt', temperature_c: 8, wind: 'W 4', observation: 'Frische Fährten und Wühlstellen am Wechsel.', harvest: 'Schwarzwild Überläufer 62 kg, Schuss auf 55 m', notes: 'Sofort nach dem Schuss geflüchtet, kurze Nachsuche.'}, updated_at: past(39)},
+    {id: '88888888-8888-4888-8888-888888888803', kind: 'diary', data: {hunt_type: 'drueckjagd', occurred_at: past(17300), end_at: past(17180), marker_id: m3, marker_name: 'Waldwiese', place: 'Waldwiese', hunter: 'Max Jäger', weather: 'Regen', temperature_c: 9, wind: 'SW 5', observation: 'Damwild trat aus dem Fichtenbestand auf die Wiese.', harvest: 'Damwild Altier 74 kg', notes: 'Drückjagd mit drei Schützen, sauberer Schuss.'}, updated_at: past(38)},
 
     {id: '55555555-5555-4555-8555-555555555501', kind: 'booking', data: {marker_id: m1, marker_name: 'Alte Eiche', start_at: localAt(1, 6, 0), end_at: localAt(1, 8, 0), hunter: 'Max Jäger', note: 'Ansitz auf Rehwild.'}, updated_at: past(43)},
     {id: '55555555-5555-4555-8555-555555555502', kind: 'booking', data: {marker_id: m2, marker_name: 'Buchenhang', start_at: localAt(1, 6, 30), end_at: localAt(1, 8, 30), hunter: 'Revierverwalter', note: 'Schwarzwild-Wechsel.'}, updated_at: past(42)},
@@ -289,6 +359,13 @@ def run_pwa_and_offline(browser, base: str, out_dir: Path):
           const manifest = link ? await (await fetch(link.href)).json() : null;
           const swReady = 'serviceWorker' in navigator ? await navigator.serviceWorker.ready.then(() => true).catch(() => false) : false;
           const cachesKeys = 'caches' in window ? await caches.keys() : [];
+          let cachedAssets = [];
+          const appCache = cachesKeys.find((k) => k.startsWith('reviercockpit-'));
+          if (appCache) {
+            const cache = await caches.open(appCache);
+            const reqs = await cache.keys();
+            cachedAssets = reqs.map((r) => new URL(r.url).pathname).filter((p) => p.startsWith('/assets/'));
+          }
           const icons = [];
           for (const icon of (manifest?.icons || [])) {
             const img = new Image();
@@ -303,7 +380,7 @@ def run_pwa_and_offline(browser, base: str, out_dir: Path):
           const theme = document.querySelector('meta[name="theme-color"]')?.content || '';
           const appleCapable = document.querySelector('meta[name="apple-mobile-web-app-capable"]')?.content || '';
           const appleTitle = document.querySelector('meta[name="apple-mobile-web-app-title"]')?.content || '';
-          return {manifest, swReady, cachesKeys, icons, appleW: apple.naturalWidth, appleH: apple.naturalHeight, viewport, theme, appleCapable, appleTitle, secure: window.isSecureContext};
+          return {manifest, swReady, cachesKeys, cachedAssets, icons, appleW: apple.naturalWidth, appleH: apple.naturalHeight, viewport, theme, appleCapable, appleTitle, secure: window.isSecureContext};
         }
         """
     )
@@ -314,6 +391,7 @@ def run_pwa_and_offline(browser, base: str, out_dir: Path):
     check("PWA: apple-touch-icon 180x180", meta.get("appleW") == 180 and meta.get("appleH") == 180, f"{meta.get('appleW')}x{meta.get('appleH')}")
     check("PWA: Meta-Tags", "viewport-fit=cover" in meta.get("viewport", "") and bool(meta.get("theme")) and meta.get("appleCapable") == "yes" and bool(meta.get("appleTitle")))
     check("PWA: Service Worker bereit", bool(meta.get("swReady")) and bool(meta.get("cachesKeys")), f"secure={meta.get('secure')} caches={meta.get('cachesKeys')}")
+    check("PWA: JS/CSS-Assets vorab im SW-Cache", len(meta.get("cachedAssets", [])) >= 2, f"assets={meta.get('cachedAssets')}")
 
     # Sichtungen offline verfügbar
     page.locator(".bottom-nav-item", has_text="Sichtungen").click()
@@ -376,7 +454,7 @@ def run_layout_sweep(browser, base: str, out_dir: Path):
     print("\n── Layout-Sweep ──")
     widths_mobile = [320, 360, 375, 390, 414, 430]
     widths_desktop = [768, 1024, 1280, 1440, 1920]
-    tabs = ["map", "sightings", "kills", "bookings", "tasks", "settings"]
+    tabs = ["map", "diary", "sightings", "kills", "bookings", "tasks", "weapons", "settings", "more"]
 
     for width in widths_mobile + widths_desktop:
         mobile = width in widths_mobile
@@ -499,7 +577,69 @@ def run_interactions(browser, base: str, out_dir: Path):
     download = download_info.value
     path = download.path()
     content = Path(path).read_text(encoding="utf-8-sig")
-    check("UI: CSV-Export funktioniert", download.suggested_filename.endswith(".csv") and "Wildart" in content and "Rehwild" in content, download.suggested_filename)
+    check("UI: CSV-Export funktioniert", download.suggested_filename.endswith(".csv") and "Wildart" in content and "Rehwild" in content and "Waffe" in content and "Büchse .308" in content, download.suggested_filename)
+
+    # 5b) Abschuss-Formular: Waffe, Schütze und Entfernung
+    page.get_by_role("button", name="＋ Eintrag").click()
+    page.wait_for_selector(".modal")
+    weapon_options = page.get_by_label("Waffe").locator("option").all_inner_texts()
+    check("UI: Waffen-Auswahl im Abschuss-Formular", any("Büchse .308" in opt for opt in weapon_options), str(weapon_options))
+    check(
+        "UI: Schütze & Entfernung im Abschuss-Formular",
+        page.get_by_label("Schütze (optional)").count() == 1
+        and page.get_by_label("Entfernung in m (optional)").count() == 1,
+    )
+    page.locator(".modal").get_by_role("button", name="Abbrechen").click()
+    page.wait_for_timeout(200)
+
+    # 5c) Waffe anlegen und löschen
+    page.locator(".sidebar .nav-item", has_text="Waffen").click()
+    page.wait_for_selector(".page-header")
+    check("UI: Waffen-Seite lädt", "Waffen" in page.locator(".page-header h1").inner_text())
+    page.get_by_role("button", name="＋ Waffe").click()
+    page.wait_for_selector(".modal")
+    page.get_by_label("Name").fill("UI-Test-Büchse")
+    page.get_by_label("Kaliber").fill(".30-06")
+    page.get_by_role("button", name="Speichern").click()
+    page.wait_for_selector(".weapon-card:has-text('UI-Test-Büchse')", timeout=10000)
+    check("UI: Waffe angelegt", page.locator(".weapon-card:has-text('UI-Test-Büchse')").count() == 1)
+    page.locator(".weapon-card", has_text="UI-Test-Büchse").get_by_role("button", name="Löschen").click()
+    page.wait_for_selector(".modal")
+    page.locator(".modal").get_by_role("button", name="Löschen").click()
+    page.wait_for_timeout(700)
+    check("UI: Waffe gelöscht", page.locator(".weapon-card:has-text('UI-Test-Büchse')").count() == 0)
+
+    # 5d) Jagdtagebuch: Eintrag anlegen, CSV exportieren, löschen
+    page.locator(".sidebar .nav-item", has_text="Jagdtagebuch").click()
+    page.wait_for_selector(".page-header")
+    check(
+        "UI: Jagdtagebuch lädt mit Seed-Einträgen",
+        "Jagdtagebuch" in page.locator(".page-header h1").inner_text() and page.locator(".diary-card").count() >= 3,
+        f"cards={page.locator('.diary-card').count()}",
+    )
+    page.get_by_role("button", name="＋ Eintrag").click()
+    page.wait_for_selector(".modal")
+    page.get_by_label("Jagdart").select_option("pirsch")
+    page.get_by_label("Ort / Revierteil").fill("UI-Test-Wald")
+    page.get_by_label("Anblick / Beobachtungen").fill("UI-Test-Anblick auf der Wiese")
+    page.get_by_label("Abschuss / Strecke (optional)").fill("UI-Test-Abschuss")
+    page.get_by_role("button", name="Speichern").click()
+    page.wait_for_selector(".diary-card:has-text('UI-Test-Anblick auf der Wiese')", timeout=10000)
+    check("UI: Tagebucheintrag angelegt", page.locator(".diary-card:has-text('UI-Test-Anblick auf der Wiese')").count() == 1)
+    with page.expect_download(timeout=10000) as diary_dl_info:
+        page.get_by_role("button", name="CSV-Export").click()
+    diary_dl = diary_dl_info.value
+    diary_content = Path(diary_dl.path()).read_text(encoding="utf-8-sig")
+    check(
+        "UI: Tagebuch-CSV exportiert",
+        diary_dl.suggested_filename.startswith("jagdtagebuch-") and "Anblick" in diary_content and "UI-Test-Anblick auf der Wiese" in diary_content,
+        diary_dl.suggested_filename,
+    )
+    page.locator(".diary-card", has_text="UI-Test-Anblick auf der Wiese").get_by_role("button", name="Löschen").click()
+    page.wait_for_selector(".modal")
+    page.locator(".modal").get_by_role("button", name="Löschen").click()
+    page.wait_for_timeout(700)
+    check("UI: Tagebucheintrag gelöscht", page.locator(".diary-card:has-text('UI-Test-Anblick auf der Wiese')").count() == 0)
 
     # 6) Ansitz-Formular öffnen/schließen
     page.locator(".sidebar .nav-item", has_text="Ansitz").click()
@@ -600,6 +740,11 @@ def main():
     parser.add_argument("--out-dir", default="/tmp/rc-ui")
     parser.add_argument("--docs-dir", default="")
     parser.add_argument("--skip-layout", action="store_true")
+    parser.add_argument(
+        "--insecure",
+        action="store_true",
+        help="Zertifikatsfehler ignorieren (für Test gegen HTTPS mit selbstsigniertem Zertifikat)",
+    )
     args = parser.parse_args()
     base = args.base_url.rstrip("/")
     out_dir = Path(args.out_dir)
@@ -608,7 +753,9 @@ def main():
 
     status = api_status(base)
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
+        browser = p.chromium.launch(
+            headless=True, args=["--ignore-certificate-errors"] if args.insecure else []
+        )
         print("── Auth / Setup ──")
         context = browser.new_context(viewport={"width": 1440, "height": 900})
         page = context.new_page()

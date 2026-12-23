@@ -147,8 +147,8 @@ case "$cmd" in
         if [[ "$script" == *"setup-inner.sh"* ]]; then
           if [[ -f "$STATE/setup_fail" ]]; then echo "mock: setup-inner.sh fehlgeschlagen" >&2; exit 1; fi
           if [[ -f "$STATE/no_static" ]]; then rm -f "$STATE/$id.static"; else touch "$STATE/$id.static"; fi
-          echo "1.0.0" > "$STATE/$id.version"
-          printf 'RC_PORT=%s\nRC_DATA_DIR=/var/lib/reviercockpit\nRC_FRONTEND_DIST=/opt/reviercockpit/frontend/dist\nRC_COOKIE_SECURE=0\n' "${PORT:-8801}" > "$STATE/$id.env"
+          echo "1.1.0" > "$STATE/$id.version"
+          printf 'RC_PORT=%s\nRC_HTTPS_PORT=%s\nRC_DATA_DIR=/var/lib/reviercockpit\nRC_FRONTEND_DIST=/opt/reviercockpit/frontend/dist\nRC_COOKIE_SECURE=0\n' "${PORT:-8801}" "${HTTPS_PORT:-8443}" > "$STATE/$id.env"
           touch "$STATE/$id.service-active"
           echo "mock: setup-inner.sh ausgeführt (Port ${PORT:-?}, TZ ${TZ_NAME:-?}, Quelle ${SOURCE_TARBALL_URL:-?})"
           exit 0
@@ -407,6 +407,18 @@ run --port 80 --yes
 assert_nonzero
 assert_out "Ungültiger Port"
 
+t "A2b ungültiger HTTPS-Port"
+reset_state
+run --https-port 80 --yes
+assert_nonzero
+assert_out "Ungültiger HTTPS-Port"
+
+t "A2c HTTP- und HTTPS-Port identisch"
+reset_state
+run --port 8443 --yes
+assert_nonzero
+assert_out "müssen verschieden sein"
+
 t "A3 ungültige CT-ID"
 reset_state
 run --id abc --yes
@@ -501,22 +513,28 @@ assert_fcontains "$STATE/pushed/setup-inner.sh" "pip install"
 assert_fcontains "$STATE/pushed/setup-inner.sh" "npm run build"
 assert_fcontains "$STATE/pushed/setup-inner.sh" "useradd --system --home-dir /var/lib/reviercockpit"
 assert_fcontains "$STATE/pushed/setup-inner.sh" "RC_PORT=\${PORT}"
+assert_fcontains "$STATE/pushed/setup-inner.sh" "RC_HTTPS_PORT=\${HTTPS_PORT}"
+assert_fcontains "$STATE/pushed/setup-inner.sh" "openssl req -x509"
 assert_fcontains "$STATE/pushed/setup-inner.sh" "systemctl restart reviercockpit"
 assert_fcontains "$STATE/pushed/setup-inner.sh" "RC_FRONTEND_DIST=/opt/reviercockpit/frontend/dist"
 assert_fcontains "$STATE/pushed/setup-inner.sh" "curl -fsS -o /dev/null --max-time 2 \"http://127.0.0.1:\${PORT}/health\""
 assert_fcontains "$STATE/pushed/setup-inner.sh" "timedatectl set-timezone"
-assert_calls 1 "pct exec 200 -- env PORT=8801"
+assert_calls 1 "pct exec 200 -- env PORT=8801 HTTPS_PORT=8443"
 assert_calls 1 "SOURCE_TARBALL_URL=https://codeload.github.com/HatchetMan111/JagdRevierServer/tar.gz/refs/heads/main"
 assert_calls 1 "NODE_MIN_MAJOR=18"
 assert_calls 1 "TZ_NAME=Europe/Berlin"
 assert_out "DNS im Container funktioniert"
 assert_out "Service reviercockpit läuft"
+assert_out "Service reviercockpit-https läuft"
 assert_out "Frontend-Build vorhanden"
 assert_out "Web-UI/API antwortet im Container"
 assert_out "Vom Host erreichbar: http://10.120.5.201:8801 (HTTP 200)"
+assert_out "HTTPS/PWA antwortet im Container"
+assert_out "PWA/Offline per HTTPS vom Host erreichbar: https://10.120.5.201:8443 (HTTP 200)"
 assert_out "RevierCockpit ist bereit"
 assert_out "Web-UI:      http://10.120.5.201:8801"
-assert_out "RevierCockpit: v1.0.0 (HatchetMan111/JagdRevierServer)"
+assert_out "PWA/Offline: https://10.120.5.201:8443"
+assert_out "RevierCockpit: v1.1.0 (HatchetMan111/JagdRevierServer)"
 assert_out "Ressourcen:  2 vCPU, 2048 MB RAM, 8 GB Disk (local-lvm)"
 assert_out "Update:"
 assert_out "Deinstall:"
@@ -536,6 +554,18 @@ assert_fcontains "$REPO_ROOT/deploy/reviercockpit.service" "ExecStart=/opt/revie
 assert_fcontains "$REPO_ROOT/deploy/reviercockpit.service" "Restart=always"
 assert_fcontains "$REPO_ROOT/deploy/reviercockpit.service" "After=network-online.target"
 assert_fcontains "$REPO_ROOT/deploy/reviercockpit.service" "ReadWritePaths=/var/lib/reviercockpit"
+
+t "C3 HTTPS-Unit-Datei (deploy/reviercockpit-https.service)"
+if [[ -f "$REPO_ROOT/deploy/reviercockpit-https.service" ]]; then
+  pass "deploy/reviercockpit-https.service vorhanden"
+else
+  fail "deploy/reviercockpit-https.service fehlt"
+fi
+assert_fcontains "$REPO_ROOT/deploy/reviercockpit-https.service" "User=reviercockpit"
+assert_fcontains "$REPO_ROOT/deploy/reviercockpit-https.service" "EnvironmentFile=/opt/reviercockpit/.env.runtime"
+assert_fcontains "$REPO_ROOT/deploy/reviercockpit-https.service" "ExecStart=/opt/reviercockpit/.venv/bin/uvicorn app.main:app --host 0.0.0.0 --port \${RC_HTTPS_PORT} --ssl-keyfile /etc/ssl/reviercockpit/reviercockpit.key --ssl-certfile /etc/ssl/reviercockpit/reviercockpit.crt"
+assert_fcontains "$REPO_ROOT/deploy/reviercockpit-https.service" "Restart=always"
+assert_fcontains "$REPO_ROOT/deploy/reviercockpit-https.service" "ReadWritePaths=/var/lib/reviercockpit"
 
 # ══════════════════════════ D. Idempotenz & --force ═════════════════════════
 t "D1 zweiter Install ohne --force bricht ab"
@@ -564,7 +594,7 @@ assert_exit 0
 assert_out "Update RevierCockpit"
 assert_out "Update abgeschlossen"
 assert_out "http://10.120.5.201:9123"
-assert_calls 1 "pct exec 200 -- env PORT=9123"
+assert_calls 1 "pct exec 200 -- env PORT=9123 HTTPS_PORT=8443"
 assert_no_calls "pct create"
 assert_no_calls "pveam download"
 assert_out "blieben erhalten"
@@ -591,7 +621,7 @@ printf 'RC_PORT=9123\n' > "$STATE/200.env"
 : > "$STATE/calls.log"
 run --update --yes --port 9000
 assert_exit 0
-assert_calls 1 "pct exec 200 -- env PORT=9000"
+assert_calls 1 "pct exec 200 -- env PORT=9000 HTTPS_PORT=8443"
 assert_out "http://10.120.5.201:9000"
 
 # ══════════════════════════ F. --status ═════════════════════════════════════
@@ -607,8 +637,10 @@ set -e
 assert_exit 0
 assert_out "Container:  200 (reviercockpit) – running"
 assert_out "Service:    reviercockpit läuft (Port 8801)"
-assert_out "Version:    RevierCockpit v1.0.0"
+assert_out "HTTPS/PWA:  reviercockpit-https läuft (Port 8443)"
+assert_out "Version:    RevierCockpit v1.1.0"
 assert_out "Web-UI:     http://10.120.5.201:8801  (HTTP 200)"
+assert_out "PWA/Offline: https://10.120.5.201:8443  (HTTP 200)"
 assert_out "Daten:      /var/lib/reviercockpit (512K)"
 
 t "F2 --status (CT gestoppt)"
@@ -743,7 +775,7 @@ assert_calls 1 "pct exec 215 -- env PORT=9123"
 assert_calls 1 "TZ_NAME=Europe/Vienna"
 assert_out "http://192.168.1.50:9123"
 assert_out "Geheim123"
-assert_out "RevierCockpit: v1.0.0"
+assert_out "RevierCockpit: v1.1.0"
 assert_out "SSH-Public-Key wird in den Container installiert"
 
 t "J2 --privileged setzt unprivileged=0"

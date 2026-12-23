@@ -23,8 +23,12 @@ export default function KillsPage() {
     const term = query.trim().toLowerCase();
     if (!term) return kills;
     return kills.filter((item) => {
-      const label = getSpecies(item.data?.species).label.toLowerCase();
-      return label.includes(term) || String(item.data?.note || "").toLowerCase().includes(term);
+      const d = item.data || {};
+      const label = getSpecies(d.species).label.toLowerCase();
+      const haystack = [label, d.note, d.weapon_name, d.caliber, d.hunter, d.sex, d.age]
+        .join(" ")
+        .toLowerCase();
+      return haystack.includes(term);
     });
   }, [kills, query]);
 
@@ -109,7 +113,7 @@ export default function KillsPage() {
             <input
               type="search"
               className="search-input"
-              placeholder="Wildart oder Notiz suchen …"
+              placeholder="Wildart, Waffe, Schütze oder Notiz suchen …"
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               aria-label="Streckeneinträge durchsuchen"
@@ -156,6 +160,17 @@ export default function KillsPage() {
                     {formatDateTime(data.hunted_at)} · {data.sex || "unbekannt"} ·{" "}
                     {data.age || "unbekannt"}
                   </p>
+                  {data.weapon_name || data.hunter || data.distance_m ? (
+                    <p className="event-meta event-meta--weapon">
+                      {data.weapon_name
+                        ? `🔫 ${data.weapon_name}${data.caliber ? ` (${data.caliber})` : ""}`
+                        : null}
+                      {data.hunter ? `${data.weapon_name ? " · " : ""}Schütze: ${data.hunter}` : null}
+                      {data.distance_m !== null && data.distance_m !== undefined
+                        ? ` · ${data.distance_m} m`
+                        : ""}
+                    </p>
+                  ) : null}
                   {data.note ? <p className="event-note">{data.note}</p> : null}
                   <p className="event-coords">
                     {Number(data.lat).toFixed(5)}° N, {Number(data.lng).toFixed(5)}° O

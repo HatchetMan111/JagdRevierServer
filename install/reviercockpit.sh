@@ -28,15 +28,18 @@
 set -Eeuo pipefail
 
 # ── Defaults / Metadaten ────────────────────────────────────────────────────
-INSTALLER_VERSION="1.0.0"
+INSTALLER_VERSION="1.1.0"
 APP_NAME="RevierCockpit"
 APP_SLUG="reviercockpit"
 SERVICE_NAME="reviercockpit"
+HTTPS_SERVICE_NAME="reviercockpit-https"
 INSTALL_DIR="/opt/reviercockpit"
 DATA_DIR="/var/lib/reviercockpit"
 HEALTH_PATH="/health"
 APP_PORT="${PORT:-8801}"
 PORT_SET="false"
+HTTPS_PORT="${HTTPS_PORT:-8443}"
+HTTPS_PORT_SET="false"
 REPO_OWNER="HatchetMan111"
 REPO_NAME="JagdRevierServer"
 REPO_BRANCH="main"
@@ -182,9 +185,10 @@ Container:
 
 App:
   --port PORT          Web-UI/API-Port im Container (Default: ${APP_PORT}, min. 1024)
+  --https-port PORT    HTTPS-Port für PWA/Offline/GPS (Default: ${HTTPS_PORT}, min. 1024)
 
 Umgebungsvariablen: CTID CPU RAM DISK SWAP UNPRIV BRIDGE STATIC_IP GATEWAY
-                    STORAGE CT_PASSWORD SSHKEY PORT TZ_NAME SOURCE_TARBALL_URL TEMPLATE_STORAGE
+                    STORAGE CT_PASSWORD SSHKEY PORT HTTPS_PORT TZ_NAME SOURCE_TARBALL_URL TEMPLATE_STORAGE
 EOF
 }
 
@@ -231,6 +235,7 @@ parse_args() {
       --password)        need_val "$1" "$#"; CT_PASSWORD="$2"; shift 2 ;;
       --sshkey)          need_val "$1" "$#"; CT_SSHKEY="$2"; shift 2 ;;
       --port)            need_val "$1" "$#"; APP_PORT="$2"; PORT_SET="true"; shift 2 ;;
+      --https-port)      need_val "$1" "$#"; HTTPS_PORT="$2"; HTTPS_PORT_SET="true"; shift 2 ;;
       --tz)              need_val "$1" "$#"; TZ_NAME="$2"; shift 2 ;;
       --privileged)      CT_UNPRIV="0"; shift ;;
       --unprivileged)    CT_UNPRIV="1"; shift ;;
@@ -253,6 +258,12 @@ validate_args() {
   local pair name val
   if ! [[ "$APP_PORT" =~ ^[0-9]+$ ]] || (( APP_PORT < 1024 || APP_PORT > 65535 )); then
     die "Ungültiger Port: '$APP_PORT' (1024–65535 erwartet; der Dienst läuft als non-root)."
+  fi
+  if ! [[ "$HTTPS_PORT" =~ ^[0-9]+$ ]] || (( HTTPS_PORT < 1024 || HTTPS_PORT > 65535 )); then
+    die "Ungültiger HTTPS-Port: '$HTTPS_PORT' (1024–65535 erwartet)."
+  fi
+  if [[ "$HTTPS_PORT" == "$APP_PORT" ]]; then
+    die "HTTP-Port und HTTPS-Port müssen verschieden sein (beide '${APP_PORT}'); z. B. --https-port 9443."
   fi
   for pair in "CPU:$CT_CORES" "RAM:$CT_MEMORY" "Disk:$CT_ROOTFS" "Swap:$CT_SWAP"; do
     name="${pair%%:*}"
@@ -359,6 +370,13 @@ get_ct_port() {
   local id="$1" p=""
   p=$(pct exec "$id" -- sh -c 'cat /opt/reviercockpit/.env.runtime 2>/dev/null' 2>/dev/null \
       | sed -n 's/^RC_PORT=//p' | head -n1 | tr -d '[:space:]' || true)
+  if [[ "$p" =~ ^[0-9]+$ ]]; then echo "$p"; fi
+}
+
+get_ct_https_port() {
+  local id="$1" p=""
+  p=$(pct exec "$id" -- sh -c 'cat /opt/reviercockpit/.env.runtime 2>/dev/null' 2>/dev/null \
+      | sed -n 's/^RC_HTTPS_PORT=//p' | head -n1 | tr -d '[:space:]' || true)
   if [[ "$p" =~ ^[0-9]+$ ]]; then echo "$p"; fi
 }
 
@@ -720,6 +738,7 @@ err()  { echo "✘ $1" >&2; }
 die()  { err "$1"; exit 1; }
 
 : "${PORT:?PORT fehlt (env)}"
+: "${HTTPS_PORT:=8443}"
 : "${HOST_DNS:?HOST_DNS fehlt (env)}"
 : "${SOURCE_TARBALL_URL:?SOURCE_TARBALL_URL fehlt (env)}"
 : "${NODE_MIN_MAJOR:=18}"
@@ -729,9 +748,9 @@ apt_get() {
   apt-get "$@" || apt-get -o APT::Sandbox::User=root "$@"
 }
 
-echo ">>> Pakete installieren (python3, venv, pip, curl, ca-certificates, nodejs, npm, tzdata) ..."
+echo ">>> Pakete installieren (python3, venv, pip, curl, ca-certificates, openssl, nodejs, npm, tzdata) ..."
 apt_get update -qq
-apt_get install -y -qq python3 python3-venv python3-pip curl ca-certificates nodejs npm tzdata >/dev/null
+apt_get install -y -qq python3 python3-venv python3-pip curl ca-certificates openssl nodejs npm tzdata >/dev/null
 
 echo ">>> Zeitzone setzen (${TZ_NAME}) ..."
 if command -v timedatectl >/dev/null 2>&1; then
@@ -779,6 +798,9 @@ fi
 if [[ ! -f /tmp/reviercockpit-src/deploy/reviercockpit.service ]]; then
   die "deploy/reviercockpit.service fehlt im Tarball."
 fi
+if [[ ! -f /tmp/reviercockpit-src/deploy/reviercockpit-https.service ]]; then
+  die "deploy/reviercockpit-https.service fehlt im Tarball."
+fi
 
 rm -rf /opt/reviercockpit/app /opt/reviercockpit/frontend
 mkdir -p /opt/reviercockpit/app /opt/reviercockpit/frontend
@@ -786,6 +808,7 @@ cp -a /tmp/reviercockpit-src/app/. /opt/reviercockpit/app/
 cp -a /tmp/reviercockpit-src/frontend/. /opt/reviercockpit/frontend/
 rm -rf /opt/reviercockpit/frontend/node_modules
 install -m 0644 /tmp/reviercockpit-src/deploy/reviercockpit.service /etc/systemd/system/reviercockpit.service
+install -m 0644 /tmp/reviercockpit-src/deploy/reviercockpit-https.service /etc/systemd/system/reviercockpit-https.service
 echo "    Quellcode nach ${INSTALL_DIR:-/opt/reviercockpit} kopiert (Daten in /var/lib/reviercockpit bleiben erhalten)."
 
 echo ">>> Python-Umgebung anlegen + Abhängigkeiten installieren ..."
@@ -820,6 +843,7 @@ fi
 mkdir -p /var/lib/reviercockpit
 cat > /opt/reviercockpit/.env.runtime <<ENVEOF
 RC_PORT=${PORT}
+RC_HTTPS_PORT=${HTTPS_PORT}
 RC_DATA_DIR=/var/lib/reviercockpit
 RC_FRONTEND_DIST=/opt/reviercockpit/frontend/dist
 RC_COOKIE_SECURE=0
@@ -837,10 +861,35 @@ chmod 640 /opt/reviercockpit/.env.runtime
 chown -R reviercockpit:reviercockpit /var/lib/reviercockpit
 chmod 750 /var/lib/reviercockpit
 
-echo ">>> Service aktivieren + starten ..."
+echo ">>> HTTPS-Zertifikat für PWA/Offline (Port ${HTTPS_PORT}) ..."
+mkdir -p /etc/ssl/reviercockpit
+CT_PRIMARY_IP=$(hostname -I 2>/dev/null | awk '{print $1}')
+if [[ -z "$CT_PRIMARY_IP" ]]; then CT_PRIMARY_IP="127.0.0.1"; fi
+CERT_FILE=/etc/ssl/reviercockpit/reviercockpit.crt
+KEY_FILE=/etc/ssl/reviercockpit/reviercockpit.key
+NEED_CERT=0
+if [[ ! -s "$CERT_FILE" || ! -s "$KEY_FILE" ]]; then NEED_CERT=1; fi
+if [[ "$NEED_CERT" == "0" ]] && ! openssl x509 -in "$CERT_FILE" -noout -ext subjectAltName 2>/dev/null | grep -q "IP Address:${CT_PRIMARY_IP}"; then
+  NEED_CERT=1
+fi
+if [[ "$NEED_CERT" == "1" ]]; then
+  openssl req -x509 -nodes -newkey rsa:2048 -days 825 \
+    -keyout "$KEY_FILE" -out "$CERT_FILE" \
+    -subj "/CN=reviercockpit" \
+    -addext "subjectAltName=IP:${CT_PRIMARY_IP},IP:127.0.0.1,DNS:reviercockpit,DNS:localhost" >/dev/null 2>&1 \
+    || die "HTTPS-Zertifikat konnte nicht erzeugt werden."
+fi
+chown root:reviercockpit "$KEY_FILE"
+chmod 640 "$KEY_FILE"
+chmod 644 "$CERT_FILE"
+echo "    Zertifikat bereit (SAN: IP:${CT_PRIMARY_IP})."
+
+echo ">>> Services aktivieren + starten ..."
 systemctl daemon-reload
 systemctl enable reviercockpit >/dev/null 2>&1 || true
+systemctl enable reviercockpit-https >/dev/null 2>&1 || true
 systemctl restart reviercockpit
+systemctl restart reviercockpit-https
 
 echo ">>> Healthcheck im Container (Port ${PORT}) ..."
 PORT_OK=""
@@ -855,6 +904,20 @@ if [[ -z "$PORT_OK" ]]; then
   die "reviercockpit lauscht nach Start nicht auf Port ${PORT}. Debug: journalctl -u reviercockpit -e && ss -tlnp | grep ${PORT}"
 fi
 echo ">>> Healthcheck OK (HTTP 200 auf /health)."
+
+echo ">>> Healthcheck HTTPS im Container (Port ${HTTPS_PORT}) ..."
+HTTPS_OK=""
+for _ in $(seq 1 120); do
+  if curl -kfsS -o /dev/null --max-time 2 "https://127.0.0.1:${HTTPS_PORT}/health"; then
+    HTTPS_OK=1
+    break
+  fi
+  sleep 1
+done
+if [[ -z "$HTTPS_OK" ]]; then
+  die "HTTPS-PWA-Endpunkt lauscht nach Start nicht auf Port ${HTTPS_PORT}. Debug: journalctl -u reviercockpit-https -e && ss -tlnp | grep ${HTTPS_PORT}"
+fi
+echo ">>> HTTPS-Healthcheck OK (HTTP 200 auf https://127.0.0.1:${HTTPS_PORT}/health)."
 
 rm -rf /tmp/reviercockpit-src /tmp/reviercockpit.tar.gz /tmp/nodesource-setup.sh
 echo ">>> Setup abgeschlossen."
@@ -872,7 +935,7 @@ run_inner_setup() {
   pct push "$ct_id" "$TMP_DIR/setup-inner.sh" /root/setup-inner.sh
   # Variablen via env in den Container (kein Expansion-Heredoc → keine Escaping-Gruben).
   # set -o pipefail: ein Crash im Inner-Script darf nicht durch `tee` maskiert werden.
-  pct exec "$ct_id" -- env PORT="$APP_PORT" HOST_DNS="$host_dns" \
+  pct exec "$ct_id" -- env PORT="$APP_PORT" HTTPS_PORT="$HTTPS_PORT" HOST_DNS="$host_dns" \
       SOURCE_TARBALL_URL="$SOURCE_TARBALL_URL" NODE_MIN_MAJOR="$NODE_MIN_MAJOR" \
       TZ_NAME="$TZ_NAME" REPO_OWNER="$REPO_OWNER" REPO_NAME="$REPO_NAME" \
       bash -c 'set -o pipefail; bash /root/setup-inner.sh 2>&1 | tee /var/log/reviercockpit-setup.log'
@@ -888,7 +951,7 @@ get_installed_version() {
 # ── Verifikation ───────────────────────────────────────────────────────────
 verify_installation() {
   CURRENT_STAGE="Verifikation"
-  local ct_id="$1" tries=0 code="" ct_ip="" host_code="" diag=""
+  local ct_id="$1" tries=0 code="" https_code="" ct_ip="" host_code="" host_https="" diag=""
 
   header "✅ Verifikation"
 
@@ -937,6 +1000,45 @@ ${diag}
     sleep 1
   done
 
+  tries=0
+  while true; do
+    if pct exec "$ct_id" -- systemctl is-active --quiet "$HTTPS_SERVICE_NAME" 2>/dev/null; then
+      ok "Service ${HTTPS_SERVICE_NAME} läuft (HTTPS/PWA auf Port ${HTTPS_PORT})"
+      break
+    fi
+    tries=$((tries + 1))
+    if (( tries >= 120 )); then
+      diag=$(pct exec "$ct_id" -- sh -c "journalctl -u ${HTTPS_SERVICE_NAME} -n 30 --no-pager 2>/dev/null || true" 2>/dev/null || true)
+      die "Service ${HTTPS_SERVICE_NAME} läuft nicht.
+${diag}
+  Debug: pct exec ${ct_id} -- journalctl -u ${HTTPS_SERVICE_NAME} -e"
+    fi
+    sleep 1
+  done
+
+  tries=0
+  while true; do
+    https_code=$(pct exec "$ct_id" -- curl -k -s -o /dev/null --max-time 3 -w '%{http_code}' \
+           "https://127.0.0.1:${HTTPS_PORT}${HEALTH_PATH}" 2>/dev/null || true)
+    if [[ "$https_code" == "200" ]]; then
+      ok "HTTPS/PWA antwortet im Container (HTTP 200 auf https://127.0.0.1:${HTTPS_PORT}${HEALTH_PATH})"
+      break
+    fi
+    tries=$((tries + 1))
+    if (( tries >= 120 )); then
+      diag=$(pct exec "$ct_id" -- sh -c "
+          echo '--- Listener auf Port ${HTTPS_PORT} (ss -tlnp) ---'
+          ss -tlnp 2>/dev/null | grep -E '[:.]${HTTPS_PORT}' || echo '  (KEIN Listener auf Port ${HTTPS_PORT})'
+          echo '--- journalctl -u ${HTTPS_SERVICE_NAME} (letzte Zeilen) ---'
+          journalctl -u ${HTTPS_SERVICE_NAME} --no-pager 2>/dev/null | tail -n 12 || true" 2>/dev/null || true)
+      die "HTTPS/PWA antwortet nicht (letzter HTTP-Code: ${https_code:-unbekannt}) auf Port ${HTTPS_PORT}.
+
+${diag}
+  Debug: pct exec ${ct_id} -- journalctl -u ${HTTPS_SERVICE_NAME} -e"
+    fi
+    sleep 1
+  done
+
   ct_ip=$(get_ct_ip "$ct_id")
   if [[ -n "$ct_ip" ]]; then
     host_code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 5 \
@@ -945,6 +1047,14 @@ ${diag}
       ok "Vom Host erreichbar: http://${ct_ip}:${APP_PORT} (HTTP 200)"
     else
       warn "Im Container OK, aber vom Proxmox-Host nicht erreichbar (HTTP ${host_code:-000} über http://${ct_ip}:${APP_PORT})."
+      info "Prüfe CT-Firewall/Bridge: pct config ${ct_id} | grep -E 'net0|firewall'"
+    fi
+    host_https=$(curl -k -s -o /dev/null -w '%{http_code}' --max-time 5 \
+                "https://${ct_ip}:${HTTPS_PORT}${HEALTH_PATH}" || true)
+    if [[ "$host_https" == "200" ]]; then
+      ok "PWA/Offline per HTTPS vom Host erreichbar: https://${ct_ip}:${HTTPS_PORT} (HTTP 200)"
+    else
+      warn "HTTPS/PWA vom Proxmox-Host nicht erreichbar (HTTP ${host_https:-000} über https://${ct_ip}:${HTTPS_PORT})."
       info "Prüfe CT-Firewall/Bridge: pct config ${ct_id} | grep -E 'net0|firewall'"
     fi
   fi
@@ -966,6 +1076,7 @@ print_summary() {
   echo ""
   echo -e "  ${GN}${BOLD}════════════════════════════════════════════════════════════${CL}"
   echo -e "  ${GN}  🌐 Web-UI:      http://${ct_ip}:${APP_PORT}${CL}"
+  echo -e "  ${GN}  📱 PWA/Offline: https://${ct_ip}:${HTTPS_PORT}  (Zertifikat einmal akzeptieren)${CL}"
   echo -e "  ${GN}  🔌 API-Health:  http://${ct_ip}:${APP_PORT}${HEALTH_PATH}${CL}"
   echo -e "  ${GN}  🐚 Terminal:    pct enter ${CT_ID}${CL}"
   if [[ -n "$CT_PASSWORD" ]]; then
@@ -979,14 +1090,17 @@ print_summary() {
   echo -e "  ${GN}${BOLD}════════════════════════════════════════════════════════════${CL}"
   echo ""
   echo -e "  ${CY}Nächste Schritte:${CL}"
-  echo "  1. http://${ct_ip}:${APP_PORT} im Browser öffnen: Admin-Konto und Reviername festlegen"
-  echo "  2. Auf der Karte Einrichtungen setzen, Reviergrenze zeichnen, Offline-Karten laden"
-  echo "  3. Sichtungen, Strecke (CSV), Ansitzplanung und Aufgaben pflegen"
-  echo "  4. Weitere Jäger/Gäste unter Einstellungen → Benutzer anlegen"
+  echo "  1. https://${ct_ip}:${HTTPS_PORT} im Browser öffnen (Zertifikatswarnung einmal akzeptieren):"
+  echo "     Admin-Konto, Reviername, Standort/Ortssuche und Revierradius festlegen"
+  echo "  2. Karte startet am Standort mit eingezeichnetem Umkreis; Einrichtungen setzen"
+  echo "  3. Offline-Karten im Kartenpanel 🗺️ für den Ausschnitt herunterladen"
+  echo "  4. Tagebuch, Sichtungen, Strecke (mit Waffen), Ansitzplanung und Aufgaben pflegen"
+  echo "  5. Weitere Jäger/Gäste unter Einstellungen → Benutzer anlegen"
   echo ""
-  echo -e "  ${CY}Wichtig:${CL} Offline-Karten werden pro Browser gespeichert; für PWA-Installation,"
-  echo "  Service Worker, GPS und vollständigen Offline-Start braucht es HTTPS (oder localhost)."
-  echo "  Im LAN-HTTP funktionieren die lokalen Daten (IndexedDB), aber nicht der Offline-Start."
+  echo -e "  ${CY}Wichtig:${CL} Die PWA läuft über HTTPS (Port ${HTTPS_PORT}) komplett offline – inklusive"
+  echo "  Service Worker, App-Installation und GPS. Das selbstsignierte Zertifikat muss pro Gerät"
+  echo "  einmal im Browser bestätigt werden. http://${ct_ip}:${APP_PORT} bleibt als LAN-Zugang ohne"
+  echo "  Zertifikatswarnung verfügbar (Daten offline via IndexedDB, aber ohne PWA-Offline-Start)."
   echo ""
   echo -e "  ${CY}Nützliche Befehle (exakt kopierbar):${CL}"
   echo "  Status:    ${ONE_LINER} -- --status"
@@ -1076,6 +1190,17 @@ do_update() {
   fi
   if ! [[ "$APP_PORT" =~ ^[0-9]+$ ]] || (( APP_PORT < 1024 || APP_PORT > 65535 )); then
     APP_PORT="8801"
+  fi
+  if [[ "$HTTPS_PORT_SET" != "true" ]]; then
+    local detected_https=""
+    detected_https=$(get_ct_https_port "$CT_ID")
+    if [[ -n "$detected_https" ]]; then HTTPS_PORT="$detected_https"; fi
+  fi
+  if ! [[ "$HTTPS_PORT" =~ ^[0-9]+$ ]] || (( HTTPS_PORT < 1024 || HTTPS_PORT > 65535 )); then
+    HTTPS_PORT="8443"
+  fi
+  if [[ "$HTTPS_PORT" == "$APP_PORT" ]]; then
+    die "HTTP-Port und HTTPS-Port dürfen nicht identisch sein (beide '${APP_PORT}'); --https-port setzen."
   fi
 
   verify_ct_dns "$CT_ID"
@@ -1168,15 +1293,23 @@ do_status() {
     return 0
   fi
 
-  local port=""
+  local port="" https_port=""
   port=$(get_ct_port "$ct_id")
   if [[ -z "$port" ]]; then port="$APP_PORT"; fi
+  https_port=$(get_ct_https_port "$ct_id")
+  if [[ -z "$https_port" ]]; then https_port="$HTTPS_PORT"; fi
 
   if pct exec "$ct_id" -- systemctl is-active --quiet "$SERVICE_NAME" 2>/dev/null; then
     ok "Service:    ${SERVICE_NAME} läuft (Port ${port})"
   else
     err "Service:    ${SERVICE_NAME} läuft NICHT"
     info "Logs:       pct exec ${ct_id} -- journalctl -u ${SERVICE_NAME} -e"
+  fi
+  if pct exec "$ct_id" -- systemctl is-active --quiet "$HTTPS_SERVICE_NAME" 2>/dev/null; then
+    ok "HTTPS/PWA:  ${HTTPS_SERVICE_NAME} läuft (Port ${https_port})"
+  else
+    err "HTTPS/PWA:  ${HTTPS_SERVICE_NAME} läuft NICHT"
+    info "Logs:       pct exec ${ct_id} -- journalctl -u ${HTTPS_SERVICE_NAME} -e"
   fi
 
   local installed_version=""
@@ -1196,6 +1329,13 @@ do_status() {
       ok "Web-UI:     http://${ct_ip}:${port}  (HTTP ${code})"
     else
       warn "Web-UI:     http://${ct_ip}:${port}  (HTTP ${code:-000} – nicht erreichbar)"
+    fi
+    local https_code=""
+    https_code=$(curl -k -s -o /dev/null -w '%{http_code}' --max-time 5 "https://${ct_ip}:${https_port}${HEALTH_PATH}" || true)
+    if [[ "$https_code" == "200" ]]; then
+      ok "PWA/Offline: https://${ct_ip}:${https_port}  (HTTP ${https_code})"
+    else
+      warn "PWA/Offline: https://${ct_ip}:${https_port}  (HTTP ${https_code:-000} – nicht erreichbar)"
     fi
   fi
 

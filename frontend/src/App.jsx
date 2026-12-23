@@ -5,21 +5,35 @@ import MapView from "./components/MapView";
 import { Modal, ToastStack } from "./components/ui";
 import { APP_VERSION, formatDateTime, moonInfo, weatherInfo, windDirection } from "./constants";
 import BookingsPage from "./pages/BookingsPage";
+import DiaryPage from "./pages/DiaryPage";
 import KillsPage from "./pages/KillsPage";
+import MorePage from "./pages/MorePage";
 import SettingsPage from "./pages/SettingsPage";
 import SightingsPage from "./pages/SightingsPage";
 import TasksPage from "./pages/TasksPage";
+import WeaponsPage from "./pages/WeaponsPage";
 import { useApp } from "./store";
 
-const NAV_ITEMS = [
-  { key: "map", label: "Karte", short: "Karte", icon: "🗺️" },
-  { key: "sightings", label: "Sichtungen", short: "Sichtungen", icon: "👁️" },
-  { key: "kills", label: "Strecke", short: "Strecke", icon: "🎯" },
-  { key: "bookings", label: "Ansitz", short: "Ansitz", icon: "📅" },
-  { key: "tasks", label: "Aufgaben", short: "Aufgaben", icon: "✅" },
+const SIDEBAR_ITEMS = [
+  { key: "map", label: "Karte", icon: "🗺️" },
+  { key: "diary", label: "Jagdtagebuch", icon: "📖" },
+  { key: "sightings", label: "Sichtungen", icon: "👁️" },
+  { key: "kills", label: "Strecke", icon: "🎯" },
+  { key: "bookings", label: "Ansitz", icon: "📅" },
+  { key: "tasks", label: "Aufgaben", icon: "✅" },
+  { key: "weapons", label: "Waffen", icon: "🔫" },
 ];
 
-const ALL_TABS = ["map", "sightings", "kills", "bookings", "tasks", "settings"];
+const BOTTOM_ITEMS = [
+  { key: "map", label: "Karte", icon: "🗺️" },
+  { key: "diary", label: "Tagebuch", icon: "📖" },
+  { key: "sightings", label: "Sichtungen", icon: "👁️" },
+  { key: "kills", label: "Strecke", icon: "🎯" },
+  { key: "more", label: "Mehr", icon: "☰" },
+];
+
+const MORE_TABS = ["bookings", "tasks", "weapons", "settings"];
+const ALL_TABS = ["map", "diary", "sightings", "kills", "bookings", "tasks", "weapons", "settings", "more"];
 
 function tabFromHash() {
   const raw = (window.location.hash || "").replace(/^#\/?/, "").split("?")[0];
@@ -110,11 +124,14 @@ export default function App() {
   }
 
   const renderPage = () => {
+    if (tab === "diary") return <DiaryPage />;
     if (tab === "sightings") return <SightingsPage />;
     if (tab === "kills") return <KillsPage />;
     if (tab === "bookings") return <BookingsPage />;
     if (tab === "tasks") return <TasksPage />;
+    if (tab === "weapons") return <WeaponsPage />;
     if (tab === "settings") return <SettingsPage />;
+    if (tab === "more") return <MorePage />;
     return <MapView />;
   };
 
@@ -143,7 +160,7 @@ export default function App() {
         </div>
 
         <nav className="sidebar-nav">
-          {NAV_ITEMS.map((item) => (
+          {SIDEBAR_ITEMS.map((item) => (
             <button
               key={item.key}
               type="button"
@@ -250,20 +267,24 @@ export default function App() {
         <main className={`content${tab === "map" ? " content--map" : ""}`}>{renderPage()}</main>
 
         <nav className="bottom-nav" aria-label="Navigation">
-          {NAV_ITEMS.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              className={`bottom-nav-item${tab === item.key ? " is-active" : ""}`}
-              onClick={() => navigate(item.key)}
-              aria-current={tab === item.key ? "page" : undefined}
-            >
-              <span className="bottom-nav-icon" aria-hidden="true">
-                {item.icon}
-              </span>
-              <span>{item.short}</span>
-            </button>
-          ))}
+          {BOTTOM_ITEMS.map((item) => {
+            const active =
+              tab === item.key || (item.key === "more" && MORE_TABS.includes(tab));
+            return (
+              <button
+                key={item.key}
+                type="button"
+                className={`bottom-nav-item${active ? " is-active" : ""}`}
+                onClick={() => navigate(item.key)}
+                aria-current={active ? "page" : undefined}
+              >
+                <span className="bottom-nav-icon" aria-hidden="true">
+                  {item.icon}
+                </span>
+                <span>{item.label}</span>
+              </button>
+            );
+          })}
         </nav>
       </div>
 

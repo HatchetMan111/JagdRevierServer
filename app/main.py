@@ -1,8 +1,11 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
+import urllib.parse
+import urllib.request
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -38,7 +41,7 @@ from .db import (
 
 USERNAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$")
 ITEM_ID_RE = re.compile(r"^[A-Za-z0-9._-]{1,64}$")
-ITEM_KINDS = {"marker", "sighting", "kill", "booking", "task"}
+ITEM_KINDS = {"marker", "sighting", "kill", "booking", "task", "weapon", "diary"}
 ROLES = {"admin", "member", "guest"}
 MAX_ITEM_BYTES = 32_768
 MAX_BOUNDARY_POINTS = 400
@@ -49,6 +52,10 @@ class RegisterIn(BaseModel):
     display_name: str
     password: str
     revier_name: str = "Mein Revier"
+    center_lat: float | None = None
+    center_lng: float | None = None
+    radius_km: float | None = None
+    location_name: str | None = None
 
 
 class LoginIn(BaseModel):
@@ -132,13 +139,61 @@ def is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool)
 
 
+def circle_boundary(lat: float, lng: float, radius_km: float, points: int = 48) -> list[list[float]]:
+    """Approximate a circle around (lat, lng) as [lat, lng] polygon."""
+    lat_rad = math.radians(lat)
+    lat_delta = radius_km / 111.32
+    cos_lat = max(math.cos(lat_rad), 0.01)
+    lng_delta = radius_km / (111.32 * cos_lat)
+    boundary: list[list[float]] = []
+    for index in range(points):
+        angle = 2 * math.pi * index / points
+        plat = max(-90.0, min(90.0, lat + lat_delta * math.cos(angle)))
+        plng = lng + lng_delta * math.sin(angle)
+        # Keep longitudes valid near the antimeridian.
+        plng = ((plng + 180.0) % 360.0) - 180.0
+        boundary.append([round(plat, 6), round(plng, 6)])
+    return boundary
+
+
+def zoom_for_radius(lat: float, radius_km: float) -> int:
+    """Pick a start zoom so the Revier circle fills a comfortable part of the viewport."""
+    radius_m = max(radius_km * 1000.0, 50.0)
+    meters_per_pixel = radius_m / 160.0
+    cos_lat = max(math.cos(math.radians(lat)), 0.01)
+    zoom = math.log2(156543.03392 * cos_lat / meters_per_pixel)
+    return max(8, min(16, int(round(zoom))))
+
+
+def fetch_geocoding(query: str) -> dict[str, Any]:
+    url = (
+        "https://geocoding-api.open-meteo.com/v1/search?"
+        + urllib.parse.urlencode({"name": query, "count": 6, "language": "de", "format": "json"})
+    )
+    request = urllib.request.Request(
+        url, headers={"User-Agent": "RevierCockpit/1.1 (self-hosted hunting app)"}
+    )
+    with urllib.request.urlopen(request, timeout=8) as res:  # noqa: S310 (fixed https host)
+        return json.loads(res.read().decode("utf-8"))
+
+
 def validate_revier_payload(payload: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise bad("Revier-Daten müssen ein Objekt sein.")
     if "updated_at" not in payload:
         raise bad("revier.updated_at fehlt.")
     merged = dict(current)
-    for key in ("name", "center_lat", "center_lng", "zoom", "boundary", "tile_layer", "updated_at"):
+    for key in (
+        "name",
+        "center_lat",
+        "center_lng",
+        "zoom",
+        "boundary",
+        "tile_layer",
+        "radius_km",
+        "location_name",
+        "updated_at",
+    ):
         if key in payload:
             merged[key] = payload[key]
 
@@ -184,6 +239,17 @@ def validate_revier_payload(payload: dict[str, Any], current: dict[str, Any]) ->
             raise bad("boundary enthält einen ungültigen Längengrad.")
         cleaned_boundary.append([round(float(plat), 6), round(float(plng), 6)])
     merged["boundary"] = cleaned_boundary
+
+    if "radius_km" in merged and merged["radius_km"] is not None:
+        radius = merged["radius_km"]
+        if not is_number(radius) or not (0.2 <= float(radius) <= 50):
+            raise bad("radius_km muss zwischen 0,2 und 50 km liegen.")
+        merged["radius_km"] = round(float(radius), 2)
+    if "location_name" in merged and merged["location_name"] is not None:
+        location_name = merged["location_name"]
+        if not isinstance(location_name, str) or len(location_name.strip()) > 120:
+            raise bad("location_name darf höchstens 120 Zeichen lang sein.")
+        merged["location_name"] = location_name.strip()
     merged["updated_at"] = normalize_ts(str(merged.get("updated_at", "")))
     return merged
 
@@ -221,14 +287,25 @@ def build_state(conn: sqlite3.Connection) -> dict[str, Any]:
     }
 
 
-def set_session_cookie(response: Response, token: str, settings: Settings) -> None:
+def request_is_https(request: Request | None) -> bool:
+    if request is None:
+        return False
+    if request.url.scheme == "https":
+        return True
+    forwarded = request.headers.get("x-forwarded-proto", "")
+    return forwarded.split(",")[0].strip().lower() == "https"
+
+
+def set_session_cookie(
+    response: Response, token: str, settings: Settings, request: Request | None = None
+) -> None:
     response.set_cookie(
         key=SESSION_COOKIE,
         value=token,
         max_age=settings.session_days * 24 * 60 * 60,
         httponly=True,
         samesite="lax",
-        secure=settings.cookie_secure,
+        secure=settings.cookie_secure or request_is_https(request),
         path="/",
     )
 
@@ -279,14 +356,83 @@ def create_app(
             "app_version": __version__,
         }
 
+    @app.get("/api/geo/search")
+    def geo_search(q: str = "") -> dict[str, Any]:
+        term = (q or "").strip()
+        if len(term) < 2:
+            return {"results": []}
+        if len(term) > 80:
+            raise bad("Suchbegriff ist zu lang (max. 80 Zeichen).")
+        try:
+            payload = fetch_geocoding(term)
+        except Exception as exc:  # noqa: BLE001 - external service, report clean error
+            raise HTTPException(
+                status_code=502,
+                detail="Ortssuche ist derzeit nicht erreichbar. Bitte Koordinaten manuell eingeben.",
+            ) from exc
+        results: list[dict[str, Any]] = []
+        seen: set[tuple[float, float, str]] = set()
+        for entry in payload.get("results") or []:
+            if not isinstance(entry, dict):
+                continue
+            try:
+                lat = float(entry.get("latitude"))
+                lng = float(entry.get("longitude"))
+            except (TypeError, ValueError):
+                continue
+            if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+                continue
+            name = str(entry.get("name") or "").strip()
+            if not name:
+                continue
+            admin1 = str(entry.get("admin1") or "").strip()
+            country = str(entry.get("country") or "").strip()
+            label = ", ".join(part for part in (name, admin1, country) if part)
+            key = (round(lat, 4), round(lng, 4), label)
+            if key in seen:
+                continue
+            seen.add(key)
+            results.append(
+                {
+                    "name": name,
+                    "admin1": admin1,
+                    "country": country,
+                    "label": label,
+                    "latitude": round(lat, 6),
+                    "longitude": round(lng, 6),
+                }
+            )
+            if len(results) >= 6:
+                break
+        return {"results": results}
+
     @app.post("/api/auth/register")
-    def register(payload: RegisterIn, response: Response) -> dict[str, Any]:
+    def register(payload: RegisterIn, response: Response, request: Request) -> dict[str, Any]:
         username = clean_username(payload.username)
         display_name = clean_display_name(payload.display_name)
         password = clean_password(payload.password)
         revier_name = (payload.revier_name or "Mein Revier").strip()
         if not revier_name or len(revier_name) > 80:
             raise bad("Reviername muss 1–80 Zeichen lang sein.")
+        has_lat = payload.center_lat is not None
+        has_lng = payload.center_lng is not None
+        if has_lat != has_lng:
+            raise bad("Bitte Breiten- und Längengrad gemeinsam angeben.")
+        if not has_lat and (payload.radius_km is not None or payload.location_name):
+            raise bad("Für Umkreis/Standortname bitte auch center_lat und center_lng angeben.")
+        if has_lat:
+            lat = float(payload.center_lat)
+            lng = float(payload.center_lng)
+            if not (-90 <= lat <= 90):
+                raise bad("Breitengrad muss zwischen -90 und 90 liegen.")
+            if not (-180 <= lng <= 180):
+                raise bad("Längengrad muss zwischen -180 und 180 liegen.")
+            radius = 2.0 if payload.radius_km is None else float(payload.radius_km)
+            if not (0.2 <= radius <= 50):
+                raise bad("Revierradius muss zwischen 0,2 und 50 km liegen.")
+            location_name = (payload.location_name or "").strip()
+            if len(location_name) > 120:
+                raise bad("Standortname darf höchstens 120 Zeichen lang sein.")
 
         conn = app.state.get_db()
         try:
@@ -302,6 +448,13 @@ def create_app(
             )
             revier = fetch_revier(conn)
             revier["name"] = revier_name
+            if has_lat:
+                revier["center_lat"] = round(lat, 6)
+                revier["center_lng"] = round(lng, 6)
+                revier["radius_km"] = round(radius, 2)
+                revier["location_name"] = location_name
+                revier["boundary"] = circle_boundary(lat, lng, radius)
+                revier["zoom"] = zoom_for_radius(lat, radius)
             revier["updated_at"] = now
             save_revier(conn, revier)
             token = create_session(conn, user_id, settings.session_days)
@@ -309,13 +462,13 @@ def create_app(
             row = conn.execute(
                 "SELECT id, username, display_name, role FROM users WHERE id = ?", (user_id,)
             ).fetchone()
-            set_session_cookie(response, token, settings)
+            set_session_cookie(response, token, settings, request)
             return {"user": public_user(row)}
         finally:
             conn.close()
 
     @app.post("/api/auth/login")
-    def login(payload: LoginIn, response: Response) -> dict[str, Any]:
+    def login(payload: LoginIn, response: Response, request: Request) -> dict[str, Any]:
         username = (payload.username or "").strip()
         password = payload.password or ""
         conn = app.state.get_db()
@@ -327,7 +480,7 @@ def create_app(
                 raise HTTPException(status_code=401, detail="Benutzername oder Passwort ist falsch.")
             token = create_session(conn, row["id"], settings.session_days)
             conn.commit()
-            set_session_cookie(response, token, settings)
+            set_session_cookie(response, token, settings, request)
             return {"user": public_user(row)}
         finally:
             conn.close()

@@ -1,4 +1,4 @@
-export const APP_VERSION = "1.0.0";
+export const APP_VERSION = "1.1.0";
 
 export const MARKER_TYPES = {
   kanzel: { label: "Kanzel", emoji: "🏕️", color: "#2f6b4b" },
@@ -30,6 +30,47 @@ export const SPECIES = {
 
 export const SEX_OPTIONS = ["unbekannt", "männlich", "weiblich"];
 export const AGE_OPTIONS = ["unbekannt", "Jungtier", "Schmalreh / Schmalspießer", "Altier"];
+
+export const WEAPON_TYPES = [
+  "Büchse",
+  "Flinte",
+  "Bergstutzen",
+  "Drilling",
+  "Bockbüchse",
+  "Bockbüchselflinte",
+  "Revolver",
+  "Pistole",
+  "Bogen",
+  "Armbrust",
+  "Sonstiges",
+];
+
+export const DIARY_HUNT_TYPES = {
+  ansitz: { label: "Ansitz", emoji: "🌅" },
+  pirsch: { label: "Pirsch", emoji: "🥾" },
+  drueckjagd: { label: "Drückjagd", emoji: "🚩" },
+  gesellschaftsjagd: { label: "Gesellschaftsjagd", emoji: "🎺" },
+  revierarbeit: { label: "Revierarbeit", emoji: "🛠️" },
+  sonstiges: { label: "Sonstiges", emoji: "📓" },
+};
+
+export const DIARY_WEATHER_PRESETS = [
+  "Sonnig",
+  "Überwiegend klar",
+  "Teilweise bewölkt",
+  "Bewölkt",
+  "Nebel",
+  "Nieselregen",
+  "Regen",
+  "Schneefall",
+  "Gewitter",
+  "Frost",
+  "Windig",
+];
+
+export function getDiaryType(type) {
+  return DIARY_HUNT_TYPES[type] || DIARY_HUNT_TYPES.sonstiges;
+}
 
 export const TILE_LAYERS = {
   osm: {
@@ -200,6 +241,10 @@ export function killsToCsv(items) {
     "Altersklasse",
     "Gewicht (kg)",
     "Datum",
+    "Waffe",
+    "Kaliber",
+    "Schuetze",
+    "Entfernung (m)",
     "Breitengrad",
     "Laengengrad",
     "Notiz",
@@ -214,9 +259,61 @@ export function killsToCsv(items) {
         d.age || "",
         d.weight_kg ?? "",
         d.hunted_at ? new Date(d.hunted_at).toLocaleString("de-DE") : "",
+        d.weapon_name || "",
+        d.caliber || "",
+        d.hunter || "",
+        d.distance_m ?? "",
         d.lat ?? "",
         d.lng ?? "",
         d.note || "",
+      ]
+        .map(csvEscape)
+        .join(";");
+    });
+  return `\ufeff${[header.map(csvEscape).join(";"), ...rows].join("\r\n")}\r\n`;
+}
+
+export function diaryToCsv(items) {
+  const header = [
+    "Datum",
+    "Beginn",
+    "Ende",
+    "Jagdart",
+    "Ort / Einrichtung",
+    "Jaeger",
+    "Wetter",
+    "Temperatur (C)",
+    "Wind",
+    "Anblick / Beobachtung",
+    "Abschuss / Strecke",
+    "Notizen",
+  ];
+  const rows = [...items]
+    .sort((a, b) => String(b.data?.occurred_at || "").localeCompare(String(a.data?.occurred_at || "")))
+    .map((item) => {
+      const d = item.data || {};
+      const start = d.occurred_at ? new Date(d.occurred_at) : null;
+      const end = d.end_at ? new Date(d.end_at) : null;
+      const dateText = start && !Number.isNaN(start.getTime())
+        ? start.toLocaleDateString("de-DE")
+        : "";
+      const timeText = (dt) =>
+        dt && !Number.isNaN(dt.getTime())
+          ? dt.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })
+          : "";
+      return [
+        dateText,
+        timeText(start),
+        timeText(end),
+        getDiaryType(d.hunt_type).label,
+        d.place || d.marker_name || "",
+        d.hunter || "",
+        d.weather || "",
+        d.temperature_c ?? "",
+        d.wind || "",
+        d.observation || "",
+        d.harvest || "",
+        d.notes || "",
       ]
         .map(csvEscape)
         .join(";");

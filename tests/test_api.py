@@ -312,3 +312,196 @@ def test_frontend_missing_returns_503(tmp_path):
         res = missing_client.get("/")
         assert res.status_code == 503
         assert "Frontend-Build" in res.json()["detail"]
+
+
+def test_setup_with_location_radius_draws_boundary(client):
+    payload = {
+        **ADMIN,
+        "center_lat": 48.7758,
+        "center_lng": 9.1829,
+        "radius_km": 3.5,
+        "location_name": "Stuttgart, Baden-Württemberg, Deutschland",
+    }
+    res = client.post("/api/auth/register", json=payload)
+    assert res.status_code == 200, res.text
+    revier = client.get("/api/sync").json()["revier"]
+    assert revier["center_lat"] == 48.7758
+    assert revier["center_lng"] == 9.1829
+    assert revier["radius_km"] == 3.5
+    assert revier["location_name"].startswith("Stuttgart")
+    assert 8 <= revier["zoom"] <= 16
+    boundary = revier["boundary"]
+    assert len(boundary) == 48
+    lats = [p[0] for p in boundary]
+    lngs = [p[1] for p in boundary]
+    assert min(lats) < 48.7758 < max(lats)
+    assert min(lngs) < 9.1829 < max(lngs)
+    # 3.5 km lat radius ≈ 0.0314°
+    assert 0.025 < max(lats) - 48.7758 < 0.04
+
+
+def test_setup_location_validation(client):
+    bad_pair = client.post("/api/auth/register", json={**ADMIN, "center_lat": 48.7})
+    assert bad_pair.status_code == 422
+    bad_radius = client.post(
+        "/api/auth/register",
+        json={**ADMIN, "center_lat": 48.7, "center_lng": 9.2, "radius_km": 100},
+    )
+    assert bad_radius.status_code == 422
+    bad_lat = client.post(
+        "/api/auth/register",
+        json={**ADMIN, "center_lat": 95, "center_lng": 9.2, "radius_km": 2},
+    )
+    assert bad_lat.status_code == 422
+    radius_no_center = client.post("/api/auth/register", json={**ADMIN, "radius_km": 2})
+    assert radius_no_center.status_code == 422
+
+
+def test_geo_search_proxy(client, monkeypatch):
+    from app import main as main_module
+
+    calls = {}
+
+    def fake_geocoding(query: str):
+        calls["query"] = query
+        return {
+            "results": [
+                {
+                    "name": "Stuttgart",
+                    "admin1": "Baden-Württemberg",
+                    "country": "Deutschland",
+                    "latitude": 48.7758,
+                    "longitude": 9.1829,
+                },
+                {"name": "Bad", "latitude": "keine-zahl", "longitude": 1},
+            ]
+        }
+
+    monkeypatch.setattr(main_module, "fetch_geocoding", fake_geocoding)
+    short = client.get("/api/geo/search", params={"q": "S"})
+    assert short.status_code == 200 and short.json()["results"] == []
+    res = client.get("/api/geo/search", params={"q": "Stuttgart"})
+    assert res.status_code == 200, res.text
+    assert calls["query"] == "Stuttgart"
+    results = res.json()["results"]
+    assert len(results) == 1
+    assert results[0]["label"] == "Stuttgart, Baden-Württemberg, Deutschland"
+    assert results[0]["latitude"] == 48.7758
+
+    def broken(_query: str):
+        raise OSError("offline")
+
+    monkeypatch.setattr(main_module, "fetch_geocoding", broken)
+    err = client.get("/api/geo/search", params={"q": "Berlin"})
+    assert err.status_code == 502
+    assert "nicht erreichbar" in err.json()["detail"]
+
+
+def test_weapon_and_diary_items_sync(client):
+    setup_admin(client)
+    payload = {
+        "items": [
+            item_payload(
+                "weapon-1",
+                kind="weapon",
+                updated_at="2099-06-01T10:00:00Z",
+                name="Büchse .308",
+                weapon_type="Büchse",
+                caliber=".308 Win",
+                serial="SN123",
+                optic="2,5–10×50",
+            ),
+            item_payload(
+                "diary-1",
+                kind="diary",
+                updated_at="2099-06-01T10:00:00Z",
+                hunt_type="ansitz",
+                occurred_at="2099-06-01T04:30:00.000Z",
+                end_at="2099-06-01T07:15:00.000Z",
+                place="Waldwiese",
+                hunter="Revierverwalter",
+                weather="Nebel",
+                temperature_c=4,
+                wind="NW 2",
+                observation="Ricke mit Kitz auf der Wiese.",
+                harvest="",
+                notes="Ruhiger Morgen.",
+            ),
+        ]
+    }
+    res = client.post("/api/sync", json=payload)
+    assert res.status_code == 200, res.text
+    state = res.json()
+    assert sorted(state["applied"]["items"]) == ["diary-1", "weapon-1"]
+    kinds = {item["id"]: item["kind"] for item in state["items"]}
+    assert kinds == {"weapon-1": "weapon", "diary-1": "diary"}
+    pulled = client.get("/api/sync").json()
+    diary = next(item for item in pulled["items"] if item["kind"] == "diary")
+    assert diary["data"]["observation"].startswith("Ricke")
+    assert diary["data"]["temperature_c"] == 4
+
+
+def test_old_items_schema_migration(tmp_path):
+    import json
+    import sqlite3
+
+    from app.db import connect, init_db
+
+    db_path = tmp_path / "old.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE items (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL CHECK (kind IN ('marker', 'sighting', 'kill', 'booking', 'task')),
+            data TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            created_by TEXT,
+            updated_by TEXT,
+            deleted INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX idx_items_kind ON items(kind);
+        CREATE INDEX idx_items_updated ON items(updated_at);
+        """
+    )
+    conn.execute(
+        "INSERT INTO items VALUES (?, 'marker', ?, '2099-01-01T00:00:00.000Z', 'u', 'u', 0)",
+        ("old-1", json.dumps({"name": "Alte Kanzel"})),
+    )
+    conn.commit()
+    conn.close()
+
+    init_db(db_path)
+    conn = connect(db_path)
+    try:
+        old = conn.execute("SELECT kind, data FROM items WHERE id = 'old-1'").fetchone()
+        assert old["kind"] == "marker"
+        assert json.loads(old["data"])["name"] == "Alte Kanzel"
+        conn.execute(
+            "INSERT INTO items (id, kind, data, updated_at, created_by, updated_by, deleted) "
+            "VALUES ('w-1', 'weapon', '{}', '2099-01-01T00:00:00.000Z', 'u', 'u', 0)"
+        )
+        conn.execute(
+            "INSERT INTO items (id, kind, data, updated_at, created_by, updated_by, deleted) "
+            "VALUES ('d-1', 'diary', '{}', '2099-01-01T00:00:00.000Z', 'u', 'u', 0)"
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+
+def test_cookie_secure_behind_https_proxy(client):
+    setup_admin(client)
+    client.post("/api/auth/logout")
+    res = client.post(
+        "/api/auth/login",
+        json={"username": "admin", "password": ADMIN["password"]},
+        headers={"X-Forwarded-Proto": "https"},
+    )
+    assert res.status_code == 200
+    assert "Secure" in res.headers.get("set-cookie", "")
+    client.post("/api/auth/logout")
+    plain = client.post(
+        "/api/auth/login", json={"username": "admin", "password": ADMIN["password"]}
+    )
+    assert "Secure" not in plain.headers.get("set-cookie", "")

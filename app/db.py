@@ -5,6 +5,20 @@ import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 
+ITEMS_TABLE_SQL = """
+CREATE TABLE IF NOT EXISTS items (
+    id TEXT PRIMARY KEY,
+    kind TEXT NOT NULL CHECK (kind IN ('marker', 'sighting', 'kill', 'booking', 'task', 'weapon', 'diary')),
+    data TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    created_by TEXT,
+    updated_by TEXT,
+    deleted INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_items_kind ON items(kind);
+CREATE INDEX IF NOT EXISTS idx_items_updated ON items(updated_at);
+"""
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS users (
     id TEXT PRIMARY KEY,
@@ -30,19 +44,7 @@ CREATE TABLE IF NOT EXISTS revier (
     data TEXT NOT NULL,
     updated_at TEXT NOT NULL
 );
-
-CREATE TABLE IF NOT EXISTS items (
-    id TEXT PRIMARY KEY,
-    kind TEXT NOT NULL CHECK (kind IN ('marker', 'sighting', 'kill', 'booking', 'task')),
-    data TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    created_by TEXT,
-    updated_by TEXT,
-    deleted INTEGER NOT NULL DEFAULT 0
-);
-CREATE INDEX IF NOT EXISTS idx_items_kind ON items(kind);
-CREATE INDEX IF NOT EXISTS idx_items_updated ON items(updated_at);
-"""
+""" + ITEMS_TABLE_SQL
 
 DEFAULT_REVIER = {
     "name": "Mein Revier",
@@ -51,6 +53,8 @@ DEFAULT_REVIER = {
     "zoom": 6,
     "boundary": [],
     "tile_layer": "osm",
+    "radius_km": 2.0,
+    "location_name": "",
 }
 
 
@@ -66,6 +70,49 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
     return conn
 
 
+def migrate_items_schema(conn: sqlite3.Connection) -> None:
+    """Rebuild older items tables whose CHECK constraint lacks weapon/diary."""
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        row = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'items'"
+        ).fetchone()
+        if row is None:
+            conn.commit()
+            return
+        sql = row["sql"] or ""
+        if "'weapon'" in sql and "'diary'" in sql:
+            conn.commit()
+            return
+        conn.execute("DROP INDEX IF EXISTS idx_items_kind")
+        conn.execute("DROP INDEX IF EXISTS idx_items_updated")
+        conn.execute("ALTER TABLE items RENAME TO items_old")
+        conn.execute(
+            """
+            CREATE TABLE items (
+                id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL CHECK (kind IN ('marker', 'sighting', 'kill', 'booking', 'task', 'weapon', 'diary')),
+                data TEXT NOT NULL,
+                updated_at TEXT NOT NULL,
+                created_by TEXT,
+                updated_by TEXT,
+                deleted INTEGER NOT NULL DEFAULT 0
+            )
+            """
+        )
+        conn.execute(
+            "INSERT INTO items (id, kind, data, updated_at, created_by, updated_by, deleted) "
+            "SELECT id, kind, data, updated_at, created_by, updated_by, deleted FROM items_old"
+        )
+        conn.execute("DROP TABLE items_old")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_items_kind ON items(kind)")
+        conn.execute("CREATE INDEX IF NOT EXISTS idx_items_updated ON items(updated_at)")
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+
+
 def init_db(db_path: str | Path) -> None:
     path = Path(db_path)
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -73,13 +120,14 @@ def init_db(db_path: str | Path) -> None:
     try:
         conn.execute("PRAGMA journal_mode = WAL")
         conn.executescript(SCHEMA)
+        migrate_items_schema(conn)
         row = conn.execute("SELECT id FROM revier WHERE id = 1").fetchone()
         if row is None:
             now = utc_now()
             data = dict(DEFAULT_REVIER)
             data["updated_at"] = now
             conn.execute(
-                "INSERT INTO revier (id, data, updated_at) VALUES (1, ?, ?)",
+                "INSERT OR IGNORE INTO revier (id, data, updated_at) VALUES (1, ?, ?)",
                 (json.dumps(data, ensure_ascii=False), now),
             )
         conn.commit()
