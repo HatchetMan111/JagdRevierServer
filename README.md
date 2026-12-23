@@ -210,41 +210,40 @@ jeweiligen Anbieter (OpenStreetMap ODbL, OpenTopoMap CC-BY-SA, Open-Meteo).
 
 ## 🧾 Live-Test
 
-**Datum:** 2026-12-23 · **Getesteter Code:** v1.1.0, Commit `3b3b396` · **Host:** ProxSmartHome
+**Datum:** 2026-12-23 · **Getesteter Code:** v1.2.0, Commit `52684f1` · **Host:** ProxSmartHome
 (Proxmox VE 9.1.1)
 
-- **Erstinstallation** (v1.0.0) über den veröffentlichten Raw-Einzeiler →
-  **Exit 0**, Container **CT 201** (`reviercockpit`), unprivilegiert, onboot=1,
-  2 vCPU / 2048 MB / 1024 MB Swap / 8 GB Disk. `local-lvm` erfüllte die 25-%-Reserve
-  (39,4 GiB) + 8 GB Disk nicht → Installer wählte automatisch **`local`** (20,6 GiB frei).
-- **Veröffentlichter Einzeiler:**
+- **Installation & Updates** über den veröffentlichten Raw-Einzeiler:
   `bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/JagdRevierServer/main/install/reviercockpit.sh)"`
-  — mit `-- --status`, `-- --update`, `-- --uninstall` (das `--` vor der Option ist in der
-  Summary korrekt enthalten; beim ersten Lauf gefunden, mit `8d24a60` behoben und im
-  Harness abgesichert).
-- **Laufzeit:** Debian 13, Python 3.13, Node v20.19.2 / npm 9.2.0, Vite 5.4.21,
-  Services `reviercockpit` (HTTP 8801) und `reviercockpit-https` (HTTPS 8443) aktiv als
-  Benutzer `reviercockpit`.
-- **Update auf v1.1.0 live:** `... -- --update` → Exit 0, Daten erhalten, alter
-  SQLite-`items`-CHECK (ohne `weapon`/`diary`) automatisch migriert (Tabellen-Rebuild
-  verifiziert), HTTPS-Zertifikat erzeugt (`CN=reviercockpit`, SAN `IP:10.120.1.187`,
-  `IP:127.0.0.1`, `DNS:reviercockpit`, `DNS:localhost`), beide Services/Healthchecks grün.
+  → Erstinstallation v1.0.0 **Exit 0** auf **CT 201** (`reviercockpit`, unprivilegiert,
+  onboot=1, 2 vCPU / 2048 MB / 1024 MB Swap / 8 GB Disk). `local-lvm` erfüllte die
+  25-%-Reserve (39,4 GiB) + 8 GB nicht → Installer wählte automatisch **`local`**
+  (20,6 GiB frei). Updates auf v1.1.0 und v1.2.0 per `... -- --update` jeweils **Exit 0**,
+  Daten erhalten. `--status` und `--update` enthalten das nötige `--` vor der Option.
+- **Laufzeit:** Debian 13, Python 3.13, Node v20.19.2 / npm 9.2.0, Vite 5.4.21, Services
+  `reviercockpit` (HTTP 8801) und `reviercockpit-https` (HTTPS 8443) aktiv als Benutzer
+  `reviercockpit`. HTTPS-Zertifikat: `CN=reviercockpit`, SAN `IP:10.120.1.187`,
+  `IP:127.0.0.1`, `DNS:reviercockpit`, `DNS:localhost`; `curl --cacert` → HTTP 200.
 - **URLs:** `https://10.120.1.187:8443` (PWA/Offline/GPS, Zertifikatswarnung einmal
-  akzeptieren; `curl --cacert` gegen das erzeugte Zertifikat → HTTP 200) und
-  `http://10.120.1.187:8801` (LAN-Fallback ohne Zertifikatswarnung). Echte Ortssuche über
-  `GET /api/geo/search?q=Stuttgart` auf der Live-Instanz lieferte Open-Meteo-Treffer.
+  akzeptieren) und `http://10.120.1.187:8801` (LAN-Fallback). Echte Ortssuche über
+  `GET /api/geo/search?q=Stuttgart` lieferte Open-Meteo-Treffer.
+- **Live-Migration:** Alter SQLite-`items`-CHECK wurde beim Update automatisch auf
+  `weapon`/`diary` umgestellt (Tabellen-Rebuild verifiziert).
 - **UI/PWA/Offline live über HTTPS (Playwright via SSH-Tunnel, 127.0.0.1:18443 → CT 8443):**
-  **778/778 Checks grün** – u. a. Setup mit Browser-Standort (GPS) und Ortssuche,
-  3,5-km-Umkreis mit 48-Punkten-Grenze auf der Karte, Waffen-CRUD, Waffe/Schütze/
-  Entfernung im Abschuss-Formular, Jagdtagebuch-CRUD + CSV, Layout 320–1920 px inkl.
-  Tagebuch/Waffen/Mehr, PWA-Manifest/Icons/Service Worker **mit vorab gecachten JS/CSS-
-  Assets**, Offline-Reload und Offline-Outbox-Sync auf den Server.
+  **789/789 Checks grün** – u. a. Setup mit Browser-Standort (GPS), Ortssuche und
+  3,5-km-Umkreis (48 Punkte), Entfernungsmesser auf der Karte (Meter/km + Peilung) mit
+  Übernahme in Beobachtung, Abschuss und Tagebuch, Temperatur/Windrichtung in Topbar,
+  Karten-Badge, Wetter-Dialog und automatisch an Einträgen, Waffen-CRUD, Waffe/Schütze/
+  Entfernung im Abschuss, Jagdtagebuch-CRUD + CSV/Druck, Layout 320–1920 px inkl.
+  Tagebuch/Waffen/Mehr, PWA-Manifest/Icons/Service Worker mit vorab gecachten JS/CSS-
+  Assets, Offline-Reload und Offline-Outbox-Sync auf den Server.
 - **Offline-Karten live über HTTPS:** 12 Kacheln für Zoom 13 heruntergeladen (Cache 24
   Kacheln / 304 KB), Offline-Reload → `isSecureContext: true`, Service Worker aktiv,
   **24/24 Kartenkacheln** aus IndexedDB geladen.
 - **Reboot-Test:** `pct reboot 201` → beide Services automatisch wieder aktiv, HTTP- und
   HTTPS-Health 200, IP unverändert.
-- **Bestehender Nutzerstand erhalten:** Das bereits angelegte Admin-Konto (`Tobi`) wurde
-  vor dem Test gesichert, die Testdaten danach entfernt und der Stand exakt wieder
-  eingespielt (`setup_required: false`, Konto erhalten). Für bestehende Reviere lassen
-  sich Standort, Radius und Kreisgrenze in **Einstellungen → Revier** setzen.
+- **Bestehender Nutzerstand erhalten:** Die Live-DB (`Tobi` als Admin, `TheHatchetMan`
+  als Jäger, 4 Einträge) wurde vor dem Test gesichert, die Testdaten danach entfernt und
+  der Stand exakt wieder eingespielt (`users=2`, `items=4`, `setup_required: false`).
+  Bestehende Reviere können Standort, Radius und Kreisgrenze in **Einstellungen → Revier**
+  setzen.
