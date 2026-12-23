@@ -21,7 +21,7 @@
 #    ... " --id 210 --port 8801 --memory 2048 --ip 192.168.1.50/24 --gateway 192.168.1.1
 #
 #  Update / Status / Deinstall / Debug:
-#    ... " --update   |   ... " --status   |   ... " --uninstall   |   ... " --debug
+#    ... " -- --update   |   ... " -- --status   |   ... " -- --uninstall   |   ... " -- --debug
 # =============================================================================
 
 # shellcheck disable=SC1111  # deutsche Anführungszeichen („…“) sind Absicht
@@ -989,9 +989,9 @@ print_summary() {
   echo "  Im LAN-HTTP funktionieren die lokalen Daten (IndexedDB), aber nicht der Offline-Start."
   echo ""
   echo -e "  ${CY}Nützliche Befehle (exakt kopierbar):${CL}"
-  echo "  Status:    ${ONE_LINER} --status"
-  echo "  Update:    ${ONE_LINER} --update"
-  echo "  Deinstall: ${ONE_LINER} --uninstall"
+  echo "  Status:    ${ONE_LINER} -- --status"
+  echo "  Update:    ${ONE_LINER} -- --update"
+  echo "  Deinstall: ${ONE_LINER} -- --uninstall"
   echo "  Logs:      pct exec ${CT_ID} -- journalctl -u ${SERVICE_NAME} -f"
 }
 
@@ -1019,8 +1019,8 @@ do_install() {
         fi
       fi
       die "Container ${existing} mit Hostname '${CT_HOSTNAME}' existiert bereits.
-  Update:         ${ONE_LINER} --update
-  Neu aufsetzen:  ${ONE_LINER} --force"
+  Update:         ${ONE_LINER} -- --update
+  Neu aufsetzen:  ${ONE_LINER} -- --force"
     fi
   fi
 
@@ -1114,7 +1114,7 @@ do_uninstall() {
     local answer=""
     if ! read -r -t 60 -p "Wirklich löschen? (ja/NEIN): " answer; then
       die "Keine Bestätigung erhalten (nicht-interaktiv?) – nichts gelöscht.
-  Erzwingen: ${ONE_LINER} --uninstall --yes"
+  Erzwingen: ${ONE_LINER} -- --uninstall --yes"
     fi
     if [[ "${answer,,}" != "ja" && "${answer,,}" != "j" ]]; then
       info "Abgebrochen – nichts gelöscht."

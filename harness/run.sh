@@ -520,6 +520,9 @@ assert_out "RevierCockpit: v1.0.0 (HatchetMan111/JagdRevierServer)"
 assert_out "Ressourcen:  2 vCPU, 2048 MB RAM, 8 GB Disk (local-lvm)"
 assert_out "Update:"
 assert_out "Deinstall:"
+assert_out "-- --status"
+assert_out "-- --update"
+assert_out "-- --uninstall"
 
 t "C2 Unit-Datei (deploy/reviercockpit.service)"
 if [[ -f "$REPO_ROOT/deploy/reviercockpit.service" ]]; then
