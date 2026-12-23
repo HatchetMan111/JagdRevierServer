@@ -124,10 +124,12 @@ def check_layout(page, label: str):
     return ok
 
 
-def api_status(base: str) -> dict:
+def api_status(base: str, insecure: bool = False) -> dict:
+    import ssl
     import urllib.request
 
-    with urllib.request.urlopen(f"{base}/api/auth/status", timeout=10) as res:
+    ctx = ssl._create_unverified_context() if insecure else None
+    with urllib.request.urlopen(f"{base}/api/auth/status", timeout=10, context=ctx) as res:
         return json.loads(res.read().decode("utf-8"))
 
 
@@ -751,7 +753,7 @@ def main():
     out_dir.mkdir(parents=True, exist_ok=True)
     docs_dir = Path(args.docs_dir) if args.docs_dir else None
 
-    status = api_status(base)
+    status = api_status(base, args.insecure)
     with sync_playwright() as p:
         browser = p.chromium.launch(
             headless=True, args=["--ignore-certificate-errors"] if args.insecure else []
