@@ -15,7 +15,7 @@
 #    - Daten in /var/lib/reviercockpit (bleiben bei --update erhalten)
 #
 #  Installation (auf dem Proxmox-Host als root):
-#    bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/RevierCockpit/main/install/reviercockpit.sh)"
+#    bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/RevierCockpit/main/install/reviercockpit.sh)"
 #
 #  Mit Optionen (direkt hinter dem schließenden Anführungszeichen):
 #    ... " --id 210 --port 8801 --memory 2048 --ip 192.168.1.50/24 --gateway 192.168.1.1
@@ -46,7 +46,7 @@ TZ_NAME="${TZ_NAME:-Europe/Berlin}"
 TEMPLATE_STORAGE="${TEMPLATE_STORAGE:-local}"
 
 # shellcheck disable=SC2016  # Absicht: Literal für Ausgabe/Hinweise
-ONE_LINER='bash -c "$(wget -qLO - https://raw.githubusercontent.com/HatchetMan111/RevierCockpit/main/install/reviercockpit.sh)"'
+ONE_LINER='bash -c "$(wget --no-cache --no-cookies -qLO - https://raw.githubusercontent.com/HatchetMan111/RevierCockpit/main/install/reviercockpit.sh)"'
 
 # Container-Defaults: Python-Backend + einmaliger Vite-Build
 CT_ID="${CTID:-}"
