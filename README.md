@@ -215,7 +215,7 @@ cd frontend && npm ci && npm run build
 python3 harness/ui_check.py --base-url http://127.0.0.1:8801 --out-dir harness/screenshots
 ```
 
-Getestet: 19 pytest-Tests, 248 Assertions im Installer-Harness, 973 Playwright-Checks
+Getestet: 20 pytest-Tests, 248 Assertions im Installer-Harness, 973 Playwright-Checks
 (Layout 320–1920 px inkl. Tagebuch/Waffen/Statistik/Wildschaden/Mehr, Setup-Ortssuche +
 Umkreis, CRUD, CSV/PDF/ICS, Foto-Komprimierung, Kommentare, Jahresabschussplan-Filter,
 GPS-Track-Aufzeichnung, PWA-Manifest/Icons/Service Worker inkl. Asset-Precache,
@@ -242,7 +242,7 @@ jeweiligen Anbieter (OpenStreetMap ODbL, OpenTopoMap CC-BY-SA, Open-Meteo).
 
 ## 🧾 Live-Test
 
-**Datum:** 2026-12-23 · **Getesteter Code:** v1.2.0, Commit `52684f1` · **Host:** ProxSmartHome
+**Datum:** 2026-12-23 · **Getesteter Code:** v1.3.0, Commit `af31285` · **Host:** ProxSmartHome
 (Proxmox VE 9.1.1)
 
 - **Installation & Updates** über den veröffentlichten Raw-Einzeiler:
@@ -250,8 +250,9 @@ jeweiligen Anbieter (OpenStreetMap ODbL, OpenTopoMap CC-BY-SA, Open-Meteo).
   → Erstinstallation v1.0.0 **Exit 0** auf **CT 201** (`reviercockpit`, unprivilegiert,
   onboot=1, 2 vCPU / 2048 MB / 1024 MB Swap / 8 GB Disk). `local-lvm` erfüllte die
   25-%-Reserve (39,4 GiB) + 8 GB nicht → Installer wählte automatisch **`local`**
-  (20,6 GiB frei). Updates auf v1.1.0 und v1.2.0 per `... -- --update` jeweils **Exit 0**,
-  Daten erhalten. `--status` und `--update` enthalten das nötige `--` vor der Option.
+  (20,6 GiB frei). Updates auf v1.1.0, v1.2.0 und v1.3.0 per `... -- --update` jeweils
+  **Exit 0**, Daten erhalten. `--status` und `--update` enthalten das nötige `--` vor der
+  Option.
 - **Laufzeit:** Debian 13, Python 3.13, Node v20.19.2 / npm 9.2.0, Vite 5.4.21, Services
   `reviercockpit` (HTTP 8801) und `reviercockpit-https` (HTTPS 8443) aktiv als Benutzer
   `reviercockpit`. HTTPS-Zertifikat: `CN=reviercockpit`, SAN `IP:10.120.1.187`,
@@ -259,23 +260,26 @@ jeweiligen Anbieter (OpenStreetMap ODbL, OpenTopoMap CC-BY-SA, Open-Meteo).
 - **URLs:** `https://10.120.1.187:8443` (PWA/Offline/GPS, Zertifikatswarnung einmal
   akzeptieren) und `http://10.120.1.187:8801` (LAN-Fallback). Echte Ortssuche über
   `GET /api/geo/search?q=Stuttgart` lieferte Open-Meteo-Treffer.
-- **Live-Migration:** Alter SQLite-`items`-CHECK wurde beim Update automatisch auf
-  `weapon`/`diary` umgestellt (Tabellen-Rebuild verifiziert).
-- **UI/PWA/Offline live über HTTPS (Playwright via SSH-Tunnel, 127.0.0.1:18443 → CT 8443):**
-  **789/789 Checks grün** – u. a. Setup mit Browser-Standort (GPS), Ortssuche und
-  3,5-km-Umkreis (48 Punkte), Entfernungsmesser auf der Karte (Meter/km + Peilung) mit
-  Übernahme in Beobachtung, Abschuss und Tagebuch, Temperatur/Windrichtung in Topbar,
-  Karten-Badge, Wetter-Dialog und automatisch an Einträgen, Waffen-CRUD, Waffe/Schütze/
-  Entfernung im Abschuss, Jagdtagebuch-CRUD + CSV/Druck, Layout 320–1920 px inkl.
-  Tagebuch/Waffen/Mehr, PWA-Manifest/Icons/Service Worker mit vorab gecachten JS/CSS-
-  Assets, Offline-Reload und Offline-Outbox-Sync auf den Server.
-- **Offline-Karten live über HTTPS:** 12 Kacheln für Zoom 13 heruntergeladen (Cache 24
-  Kacheln / 304 KB), Offline-Reload → `isSecureContext: true`, Service Worker aktiv,
-  **24/24 Kartenkacheln** aus IndexedDB geladen.
-- **Reboot-Test:** `pct reboot 201` → beide Services automatisch wieder aktiv, HTTP- und
-  HTTPS-Health 200, IP unverändert.
+- **Live-Migration:** Die v1.2-Datenbank (`weapon`/`diary`) wurde beim Update automatisch
+  um `plan`/`damage`/`track`/`comment` erweitert (Tabellen-Rebuild). Die erste
+  Migrationsprüfung brach bei vorhandenem `weapon`/`diary` noch zu früh ab; mit Commit
+  `af31285` gefixt, um den Test `test_v12_items_schema_migration` ergänzt und per erneutem
+  Live-Update verifiziert (`schema-new-kinds: true`).
+- **UI/PWA/Offline live über HTTPS (Playwright gegen `https://10.120.1.187:8443`):**
+  **973/973 Checks grün** – u. a. Setup mit Browser-Standort (GPS), Ortssuche und
+  3,5-km-Umkreis (48 Punkte), Entfernungsmesser mit Übernahme in Einträge,
+  Temperatur/Windrichtung, Foto-Upload mit Komprimierung, Kommentare, PDF-Export für
+  Streckenliste und Jagdtagebuch (auch offline), `.ics`-Export mit `VALARM`,
+  Ansitz-Erinnerungen, Jahresabschussplan inkl. Soll/Ist, Filtern und Monatsdiagramm,
+  Wildschaden-Modul mit Foto/Status, GPS-Pirsch-Track, Wildwechsel, Jagdtagebuch-CRUD +
+  CSV/Druck, Waffen-CRUD, Layout 320–1920 px inkl. Tagebuch/Waffen/Statistik/Wildschaden/
+  Mehr, PWA-Manifest/Icons/Service Worker mit vorab gecachten JS/CSS-Assets,
+  Offline-Reload und Offline-Outbox-Sync auf den Server.
+- **Reboot-Test:** `pct reboot 201` → Container-Uptime neu gestartet, beide Services
+  automatisch wieder aktiv (`reviercockpit` + `reviercockpit-https`), HTTP- und
+  HTTPS-Health 200, IP unverändert `10.120.1.187`.
 - **Bestehender Nutzerstand erhalten:** Die Live-DB (`Tobi` als Admin, `TheHatchetMan`
-  als Jäger, 4 Einträge) wurde vor dem Test gesichert, die Testdaten danach entfernt und
-  der Stand exakt wieder eingespielt (`users=2`, `items=4`, `setup_required: false`).
-  Bestehende Reviere können Standort, Radius und Kreisgrenze in **Einstellungen → Revier**
-  setzen.
+  als Jäger, 4 Einträge: 1 Abschuss, 2 Marker, 1 Sichtung) wurde vor dem Test nach
+  `/root/reviercockpit-user-backup-v13.db` gesichert, die Testdaten danach entfernt und
+  der Stand exakt wieder eingespielt (`users=2`, `items=4`, `setup_required: false`,
+  neues Schema aktiv).
