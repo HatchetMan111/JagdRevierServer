@@ -542,6 +542,58 @@ def test_old_items_schema_migration(tmp_path):
         conn.close()
 
 
+def test_v12_items_schema_migration(tmp_path):
+    """v1.2-Schema (weapon/diary vorhanden) muss um plan/damage/track/comment erweitert werden."""
+    import json
+    import sqlite3
+
+    from app.db import connect, init_db
+
+    db_path = tmp_path / "v12.db"
+    conn = sqlite3.connect(db_path)
+    conn.executescript(
+        """
+        CREATE TABLE items (
+            id TEXT PRIMARY KEY,
+            kind TEXT NOT NULL CHECK (kind IN ('marker', 'sighting', 'kill', 'booking', 'task', 'weapon', 'diary')),
+            data TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            created_by TEXT,
+            updated_by TEXT,
+            deleted INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX idx_items_kind ON items(kind);
+        CREATE INDEX idx_items_updated ON items(updated_at);
+        """
+    )
+    conn.execute(
+        "INSERT INTO items VALUES (?, 'diary', ?, '2099-01-01T00:00:00.000Z', 'u', 'u', 0)",
+        ("diary-1", json.dumps({"observation": "Alter Eintrag"})),
+    )
+    conn.commit()
+    conn.close()
+
+    init_db(db_path)
+    conn = connect(db_path)
+    try:
+        sql = conn.execute(
+            "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'items'"
+        ).fetchone()["sql"]
+        for kind in ("weapon", "diary", "plan", "damage", "track", "comment"):
+            assert f"'{kind}'" in sql
+        old = conn.execute("SELECT data FROM items WHERE id = 'diary-1'").fetchone()
+        assert json.loads(old["data"])["observation"] == "Alter Eintrag"
+        for kind in ("plan", "damage", "track", "comment"):
+            conn.execute(
+                "INSERT INTO items (id, kind, data, updated_at, created_by, updated_by, deleted) "
+                "VALUES (?, ?, '{}', '2099-01-01T00:00:00.000Z', 'u', 'u', 0)",
+                (f"{kind}-1", kind),
+            )
+        conn.commit()
+    finally:
+        conn.close()
+
+
 def test_cookie_secure_behind_https_proxy(client):
     setup_admin(client)
     client.post("/api/auth/logout")

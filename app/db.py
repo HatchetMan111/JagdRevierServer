@@ -71,7 +71,8 @@ def connect(db_path: str | Path) -> sqlite3.Connection:
 
 
 def migrate_items_schema(conn: sqlite3.Connection) -> None:
-    """Rebuild older items tables whose CHECK constraint lacks weapon/diary."""
+    """Rebuild older items tables whose CHECK constraint lacks current item kinds."""
+    required_kinds = ("weapon", "diary", "plan", "damage", "track", "comment")
     conn.execute("BEGIN IMMEDIATE")
     try:
         row = conn.execute(
@@ -81,7 +82,7 @@ def migrate_items_schema(conn: sqlite3.Connection) -> None:
             conn.commit()
             return
         sql = row["sql"] or ""
-        if "'weapon'" in sql and "'diary'" in sql:
+        if all(f"'{kind}'" in sql for kind in required_kinds):
             conn.commit()
             return
         conn.execute("DROP INDEX IF EXISTS idx_items_kind")
